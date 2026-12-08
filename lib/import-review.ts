@@ -7,7 +7,7 @@ import {
   type TransientCsvDocument,
 } from "@/lib/csv-import";
 import { suggestImportReviewCategory } from "@/lib/import-category-suggestions";
-import { getManualCategory, type ManualCategoryType } from "@/lib/manual-categories";
+import { getManualCategory, manualCategories, type ManualCategoryType } from "@/lib/manual-categories";
 import { deriveTransactionType } from "@/lib/transaction-direction";
 import {
   emptyLocalMerchantData,
@@ -27,7 +27,7 @@ export const IMPORT_HISTORY_STORAGE_VERSION = 1 as const;
 export const IMPORT_HISTORY_LIMIT = 20;
 
 export type ImportReviewAction = "IMPORT" | "SKIP" | "MERGE";
-export type ImportReviewDecisionState = "UNREVIEWED" | "CONFIRMED_SUGGESTION" | "MANUALLY_REVIEWED" | "APPLIED_TO_MATCH";
+export type ImportReviewDecisionState = "UNREVIEWED" | "CONFIRMED_SUGGESTION" | "MANUALLY_REVIEWED" | "APPLIED_TO_MATCH" | "AUTO_APPLIED_CATEGORY" | "AUTO_CATEGORY_CLEARED";
 export type ImportReviewEditType = "CONFIRM_SUGGESTION" | "MERCHANT_EDIT" | "CATEGORY_EDIT";
 
 export type ImportReviewRow = {
@@ -76,7 +76,7 @@ export type ImportHistoryStorage = {
 const reviewActionSchema = z.enum(["IMPORT", "SKIP", "MERGE"]);
 const suggestionSourceSchema = z.enum(["USER_RULE", "USER_ALIAS", "KEYWORD", "FALLBACK"]);
 const suggestionConfidenceSchema = z.enum(["HIGH", "MEDIUM", "LOW"]);
-const reviewStateSchema = z.enum(["UNREVIEWED", "CONFIRMED_SUGGESTION", "MANUALLY_REVIEWED", "APPLIED_TO_MATCH"]);
+const reviewStateSchema = z.enum(["UNREVIEWED", "CONFIRMED_SUGGESTION", "MANUALLY_REVIEWED", "APPLIED_TO_MATCH", "AUTO_APPLIED_CATEGORY", "AUTO_CATEGORY_CLEARED"]);
 const reviewEditTypeSchema = z.enum(["CONFIRM_SUGGESTION", "MERCHANT_EDIT", "CATEGORY_EDIT"]);
 
 function isReviewCategoryCompatible(
@@ -162,6 +162,37 @@ function createLocalId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+const needsReviewCategoryId = manualCategories.find((category) => category.name === "Needs review")!.id;
+
+// Official Translink contactless fares use the distinctive "Translink Ticketing"
+// bank descriptor. Do not treat the bare merchant name or authorisation holds
+// (0 or 10 cents) as proof of a completed fare.
+function isExactTranslinkFare(
+  row: Pick<ImportReviewRow, "date" | "amountCents" | "description" | "merchantName" | "warningCodes">,
+) {
+  return row.date !== null && row.amountCents !== null
+    && Number.isSafeInteger(row.amountCents) && row.amountCents < -10 && row.warningCodes.length === 0
+    && /^translink$/i.test(row.merchantName)
+    && /^translink ticketing(?: qld aus)?$/i.test(row.description);
+}
+
+export function isAutoAppliedImportCategory(row: ImportReviewRow) {
+  return row.action === "IMPORT" && row.reviewState === "AUTO_APPLIED_CATEGORY"
+    && !row.categoryConfirmed && !row.merchantEdited && row.suggestionSource === "KEYWORD"
+    && getManualCategory(row.categoryId)?.name === "Public transport" && isExactTranslinkFare(row);
+}
+
+export function clearAutomaticallyAppliedCategories(rows: ImportReviewRow[]) {
+  return rows.map((row) => !isAutoAppliedImportCategory(row) ? row : importReviewRowSchema.parse({
+    ...row,
+    categoryId: needsReviewCategoryId,
+    suggestionSource: "FALLBACK",
+    suggestionConfidence: "LOW",
+    suggestionReason: "Automatic category cleared. Choose the category for this transaction.",
+    reviewState: "AUTO_CATEGORY_CLEARED",
+  }));
+}
+
 export function createTransientImportReviewRows(
   document: TransientCsvDocument,
   columns: CsvColumnAssessment[],
@@ -185,6 +216,9 @@ export function createTransientImportReviewRows(
       const description = sanitizeBankDescription(row.description);
       const initialMerchant = sanitizeTransactionNarration(row.merchantName || row.description) || "Payment";
       const suggestion = suggestImportReviewCategory(initialMerchant, merchantData, description, row.amountCents);
+      const autoApplied = suggestion.source === "KEYWORD"
+        && getManualCategory(suggestion.categoryId)?.name === "Public transport"
+        && isExactTranslinkFare({ ...row, merchantName: initialMerchant, description });
       rows.push(importReviewRowSchema.parse({
         id: `csv-row-${adjustedRowNumber}`,
         rowNumber: adjustedRowNumber,
@@ -197,10 +231,12 @@ export function createTransientImportReviewRows(
         warningCodes: row.warningCodes,
         suggestionSource: suggestion.source,
         suggestionConfidence: suggestion.confidence,
-        suggestionReason: suggestion.reason,
+        suggestionReason: autoApplied
+          ? "Public transport applied from the exact Translink Ticketing debit. Review or change it before saving."
+          : suggestion.reason,
         categoryConfirmed: false,
         merchantEdited: false,
-        reviewState: "UNREVIEWED",
+        reviewState: autoApplied ? "AUTO_APPLIED_CATEGORY" : "UNREVIEWED",
         propertyLinkPropertyId: null,
       }));
     });
@@ -288,10 +324,15 @@ export function applyMerchantSuggestionsToRows(
   merchantData: LocalMerchantData,
 ) {
   return rows.map((row) => {
-    if (row.reviewState !== "UNREVIEWED") return row;
+    // Saved user choices outrank automatic provenance even when a duplicate
+    // warning or a Skip/Merge action keeps the row out of the automatic view.
+    const autoApplied = row.reviewState === "AUTO_APPLIED_CATEGORY" && !row.categoryConfirmed && !row.merchantEdited;
+    if (row.reviewState !== "UNREVIEWED" && !autoApplied) return row;
     const suggestion = suggestImportReviewCategory(row.merchantName, merchantData, row.description, row.amountCents);
+    if (autoApplied && suggestion.source !== "USER_RULE" && suggestion.source !== "USER_ALIAS") return row;
     return importReviewRowSchema.parse({
       ...row,
+      reviewState: "UNREVIEWED",
       merchantName: suggestion.merchantName,
       categoryId: suggestion.categoryId,
       suggestionSource: suggestion.source,

@@ -27,7 +27,7 @@ import { learnEditedMerchantName, learnMerchantCategory } from "@/lib/import-rev
 import { createImportReviewWorkingSet, countImportReviewRowsNeedingAttention, countReadyImportRows, defaultImportReviewWorkingSet, filterImportReviewRowsByWorkingSet, importReviewBlockerMessage, importReviewRowBlockers, importReviewRowNeedsAttention } from "@/lib/import-review-readiness";
 import { createTransientImportReviewSourceDetails } from "@/lib/import-review-source-details";
 import { isRowPotentiallyDeductible, updateTaxReviewMetadata, type ImportReviewTaxMetadata } from "@/lib/import-review-metadata";
-import { applyMerchantSuggestionsToRows, createTransientImportReviewRows, summarizeImportReview, updateImportReviewAction, updateImportReviewDetails, updateImportReviewPropertyLink, type ImportReviewAction, type ImportReviewEditType, type ImportReviewRow } from "@/lib/import-review";
+import { applyMerchantSuggestionsToRows, clearAutomaticallyAppliedCategories, createTransientImportReviewRows, isAutoAppliedImportCategory, summarizeImportReview, updateImportReviewAction, updateImportReviewDetails, updateImportReviewPropertyLink, type ImportReviewAction, type ImportReviewEditType, type ImportReviewRow } from "@/lib/import-review";
 import { manualCategories } from "@/lib/manual-categories";
 import { deleteMerchantAlias, deleteMerchantRule, emptyLocalMerchantData, MerchantConflictError, renameMerchantAlias, setMerchantAliasActive, setMerchantRuleActive, updateMerchantProfile, type LocalMerchantData, type MerchantConflict, type MerchantConflictResolution } from "@/lib/merchant-rules";
 
@@ -45,12 +45,15 @@ function visibleReviewPageNumbers(currentPage: number, pageCount: number) {
 export function ImportReviewFoundation({ document, scan, autoStart = false }: { document: TransientCsvDocument; scan: CsvScanResult; autoStart?: boolean }) {
   const { isLoaded, isSignedIn } = useUser();
   const reviewTopRef = useRef<HTMLElement>(null);
+  const reviewSummaryRef = useRef<HTMLHeadingElement>(null);
+  const pageBeforeAutoReview = useRef(1);
   const actionReviewedRowIds = useRef(new Set<string>());
   const customCategoryCatalogue = useCustomCategoryCatalogue();
   const [reviewRows, setReviewRows] = useState<ImportReviewRow[] | null>(() => autoStart && scan.mappingIssues.length === 0 ? createTransientImportReviewRows(document, scan.columns, scan.mapping) : null);
   const [reviewPage, setReviewPage] = useState(1);
   // undefined = choose the initial view after duplicate preparation; null = Show all.
   const [reviewWorkingSet, setReviewWorkingSet] = useState<string[] | null | undefined>(undefined);
+  const [autoCategoryWorkingSet, setAutoCategoryWorkingSet] = useState<string[] | null>(null);
   const [taxMetadata, setTaxMetadata] = useState<ImportReviewTaxMetadata>({});
   const [merchantData, setMerchantData] = useState<LocalMerchantData>(emptyLocalMerchantData());
   const [merchantUndo, setMerchantUndo] = useState<LocalMerchantData | null>(null);
@@ -96,11 +99,17 @@ export function ImportReviewFoundation({ document, scan, autoStart = false }: { 
   // Use the first prepared view immediately, then capture IDs so edits never
   // make a row disappear while the user is still working on it.
   const displayedWorkingSet = reviewWorkingSet === undefined ? initialWorkingSet : reviewWorkingSet;
-  const onlyNeedsReview = displayedWorkingSet !== null;
+  const autoCategoryRows = useMemo(
+    () => rows.filter(isAutoAppliedImportCategory),
+    [rows],
+  );
+  const reviewingAutoCategories = autoCategoryWorkingSet !== null;
+  const onlyNeedsReview = !reviewingAutoCategories && displayedWorkingSet !== null;
   useEffect(() => {
     if (chooseDefaultView) setReviewWorkingSet(initialWorkingSet);
   }, [chooseDefaultView, initialWorkingSet]);
-  const filteredRows = useMemo(() => displayedWorkingSet === null ? rows : filterImportReviewRowsByWorkingSet(rows, displayedWorkingSet), [displayedWorkingSet, rows]);
+  const visibleWorkingSet = autoCategoryWorkingSet ?? displayedWorkingSet;
+  const filteredRows = useMemo(() => visibleWorkingSet === null ? rows : filterImportReviewRowsByWorkingSet(rows, visibleWorkingSet), [visibleWorkingSet, rows]);
   const canHideResolved = onlyNeedsReview && filteredRows.some((row) => !importReviewRowNeedsAttention(row, mergeSelections));
   const pageCount = useMemo(() => importReviewPageCount(filteredRows), [filteredRows]);
   const visibleRows = useMemo(() => getImportReviewPage(filteredRows, reviewPage), [filteredRows, reviewPage]);
@@ -197,9 +206,29 @@ export function ImportReviewFoundation({ document, scan, autoStart = false }: { 
   }, [isLoaded, isSignedIn, reviewStarted]);
 
   function replaceMerchantData(nextData: LocalMerchantData) { setMerchantData(nextData); setReviewRows((current) => current ? applyMerchantSuggestionsToRows(current, nextData) : current); }
-  function startReview() { actionReviewedRowIds.current.clear(); setDuplicateAnalysisStatus("WAITING_FOR_AUTH"); setDuplicateAnalysisError(""); setDuplicateAnalysisAttempt((attempt) => attempt + 1); setReviewRows(createTransientImportReviewRows(document, scan.columns, scan.mapping, merchantData)); setReviewPage(1); setReviewWorkingSet(undefined); setTaxMetadata({}); setMergeSelections({}); setApplyUndo(null); setNotice(""); }
+  function startReview() { actionReviewedRowIds.current.clear(); setDuplicateAnalysisStatus("WAITING_FOR_AUTH"); setDuplicateAnalysisError(""); setDuplicateAnalysisAttempt((attempt) => attempt + 1); setReviewRows(createTransientImportReviewRows(document, scan.columns, scan.mapping, merchantData)); setReviewPage(1); setReviewWorkingSet(undefined); setAutoCategoryWorkingSet(null); setTaxMetadata({}); setMergeSelections({}); setApplyUndo(null); setNotice(""); }
   function resetReview() { startReview(); setNotice("Your current choices, record-keeping notes and edits were reset. Saved suggestions and summary history were not changed."); }
   function setNeedsReviewFilter(enabled: boolean) { setReviewWorkingSet(enabled ? createImportReviewWorkingSet(rows, mergeSelections) : null); setReviewPage(1); }
+  function toggleAutoCategoryReview() {
+    if (reviewingAutoCategories) {
+      setAutoCategoryWorkingSet(null);
+      setReviewPage(pageBeforeAutoReview.current);
+      reviewSummaryRef.current?.focus();
+    } else {
+      pageBeforeAutoReview.current = reviewPage;
+      setAutoCategoryWorkingSet(autoCategoryRows.map((row) => row.id));
+      setReviewPage(1);
+    }
+  }
+  function clearAutoCategories() {
+    const nextRows = clearAutomaticallyAppliedCategories(rows);
+    setReviewRows(nextRows);
+    setAutoCategoryWorkingSet(null);
+    setReviewWorkingSet(createImportReviewWorkingSet(nextRows, mergeSelections));
+    setReviewPage(1);
+    setNotice("Automatic categories cleared for this import. Your other choices were kept.");
+    reviewSummaryRef.current?.focus();
+  }
   function refreshNeedsReviewFilter() { setReviewWorkingSet(createImportReviewWorkingSet(rows, mergeSelections)); setReviewPage(1); setNotice("Resolved items were hidden and the Needs review list was refreshed."); }
   function updateAction(rowId: string, action: ImportReviewAction) { if (!reviewRows) return; actionReviewedRowIds.current.add(rowId); setReviewRows(updateImportReviewAction(reviewRows, rowId, action)); if (action !== "MERGE") setMergeSelections((current) => { const next = { ...current }; delete next[rowId]; return next; }); setNotice(action === "MERGE" ? "Merge selected. Choose an eligible existing manual transaction in the duplicate check before final account save." : ""); }
   function persistMerchantData(nextData: LocalMerchantData, successNotice: string, allowUndo = false) { if (allowUndo) setMerchantUndo(merchantData); setMerchantStorageAvailable(true); replaceMerchantData(nextData); setNotice(successNotice); }
@@ -239,9 +268,27 @@ export function ImportReviewFoundation({ document, scan, autoStart = false }: { 
       {analysisUnavailable && <section role="alert" className="rounded-2xl border border-warning-amber bg-warning-amber/10 p-6 sm:p-8"><h2 className="text-2xl font-bold text-brand-deepTeal">We could not check for existing transactions</h2><p className="mt-3 max-w-2xl text-sm leading-6 text-brand-deepTeal/75">{duplicateAnalysisError} Retry before reviewing this import.</p><button type="button" onClick={() => setDuplicateAnalysisAttempt((attempt) => attempt + 1)} className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-brand-deepTeal px-5 text-sm font-bold text-white"><RefreshCw aria-hidden="true" className="h-4 w-4" /> Retry duplicate check</button></section>}
       {reviewPrepared && <>
       <section className="rounded-2xl border border-border bg-surface-base p-4 sm:p-5" aria-labelledby="review-summary-heading">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-sm font-semibold text-brand-teal">Review transactions</p><h2 id="review-summary-heading" className="mt-1 text-lg font-bold text-foreground">Check your transactions</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-brand-deepTeal/70">Resolve anything marked Needs review, then import the transactions you approve.</p></div><details className="w-full sm:w-auto"><summary className="min-h-11 cursor-pointer rounded-full border border-border px-4 py-3 text-sm font-bold text-brand-deepTeal focus:outline-none focus:ring-2 focus:ring-brand-green">Review options</summary><div className="mt-2 flex flex-wrap gap-2">{merchantUndo && <button type="button" onClick={undoMerchantLearning} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-teal px-5 text-sm font-bold text-brand-deepTeal"><Undo2 aria-hidden="true" className="h-4 w-4" /> Undo saved merchant choice</button>}<button type="button" onClick={resetReview} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-teal px-5 text-sm font-bold text-brand-deepTeal"><RotateCcw aria-hidden="true" className="h-4 w-4" /> Reset review</button></div></details></div>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-sm font-semibold text-brand-teal">Review transactions</p><h2 ref={reviewSummaryRef} tabIndex={-1} id="review-summary-heading" className="mt-1 text-lg font-bold text-foreground">Check your transactions</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-brand-deepTeal/70">Resolve anything marked Needs review, then import the transactions you approve.</p></div><details className="w-full sm:w-auto"><summary className="min-h-11 cursor-pointer rounded-full border border-border px-4 py-3 text-sm font-bold text-brand-deepTeal focus:outline-none focus:ring-2 focus:ring-brand-green">Review options</summary><div className="mt-2 flex flex-wrap gap-2">{merchantUndo && <button type="button" onClick={undoMerchantLearning} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-teal px-5 text-sm font-bold text-brand-deepTeal"><Undo2 aria-hidden="true" className="h-4 w-4" /> Undo saved merchant choice</button>}<button type="button" onClick={resetReview} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-brand-teal px-5 text-sm font-bold text-brand-deepTeal"><RotateCcw aria-hidden="true" className="h-4 w-4" /> Reset review</button></div></details></div>
         <div className="mt-4 grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-surface-subtle">{[["Transactions", summary.totalRows], ["Needs review", needsReviewCount], ["Ready to import", readyImportCount]].map(([label, value]) => <div key={label} className="px-3 py-3 text-center"><p className="text-xs font-semibold text-muted">{label}</p><p className="mt-1 text-2xl font-bold text-brand-deepTeal">{value}</p></div>)}</div>
-        {(onlyNeedsReview || needsReviewCount > 0) && (
+        {(autoCategoryRows.length > 0 || reviewingAutoCategories) && (
+          <div className="mt-4 rounded-xl border border-border px-4 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3">
+              <p className="font-semibold text-muted">{autoCategoryRows.length} categorised automatically</p>
+              <button type="button" onClick={toggleAutoCategoryReview} className="min-h-11 rounded-lg px-2 font-semibold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus">
+                {reviewingAutoCategories ? "Back to previous view" : "Review automatic categories"}
+              </button>
+            </div>
+            {reviewingAutoCategories && (
+              <div className="pb-1 text-muted">
+                <p>Change any category before importing. Clearing sends these rows back to Needs review.</p>
+                {autoCategoryRows.length > 0 && (
+                  <button type="button" onClick={clearAutoCategories} className="min-h-11 rounded-lg px-2 font-semibold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus">Clear automatic categories</button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {!reviewingAutoCategories && (onlyNeedsReview || needsReviewCount > 0) && (
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
             <p className="text-sm text-muted">{onlyNeedsReview ? "Focused on items needing review" : "Showing all transactions"}</p>
             <button type="button" onClick={() => setNeedsReviewFilter(!onlyNeedsReview)} className="min-h-11 rounded-lg px-2 text-sm font-semibold text-brand-evergreen underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus">

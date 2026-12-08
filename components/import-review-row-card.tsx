@@ -7,7 +7,7 @@ import type { CustomCategory } from "@/lib/custom-categories";
 import { getReviewCategory } from "@/lib/custom-categories";
 import type { DuplicateCandidate } from "@/lib/import-duplicate-scoring";
 import type { ImportReviewSourceDetails } from "@/lib/import-review-source-details";
-import type { ImportReviewAction, ImportReviewEditType, ImportReviewRow } from "@/lib/import-review";
+import { isAutoAppliedImportCategory, type ImportReviewAction, type ImportReviewEditType, type ImportReviewRow } from "@/lib/import-review";
 import type { ManualCategoryType } from "@/lib/manual-categories";
 import { formatAudFromCents } from "@/lib/money";
 import { deriveTransactionType, transactionDirectionLabel } from "@/lib/transaction-direction";
@@ -35,6 +35,7 @@ function reviewStatusText(row: ImportReviewRow) {
   if (row.reviewState === "MANUALLY_REVIEWED") return "Manually reviewed";
   if (row.reviewState === "CONFIRMED_SUGGESTION") return "Category checked";
   if (row.reviewState === "APPLIED_TO_MATCH") return "Applied to same merchant";
+  if (isAutoAppliedImportCategory(row)) return "Categorised automatically";
   return "";
 }
 
