@@ -273,7 +273,7 @@ function ScopedImportReview({ document, scan, autoStart = false, isLoaded, isSig
     setApplyUndo(result.undo);
     setNotice(`Category applied to ${result.affectedCount} matching transaction${result.affectedCount === 1 ? "" : "s"} in this import only. No import decisions or future rules were changed.`);
   }
-  function undoApply() { if (!reviewRows || !applyUndo) return; setReviewRows(undoLastApplySameMerchant(reviewRows, applyUndo)); setApplyUndo(null); setNotice("Last apply-to-same-merchant change undone."); }
+  function undoApply() { if (!reviewRows || !applyUndo) return; setReviewRows(undoLastApplySameMerchant(reviewRows, applyUndo)); setApplyUndo(null); setNotice("Last apply-to-same-merchant change undone."); reviewSummaryRef.current?.focus(); }
   function changeReviewPage(nextPage: number) {
     const safePage = Math.min(Math.max(nextPage, 1), pageCount);
     setReviewPage(safePage);
