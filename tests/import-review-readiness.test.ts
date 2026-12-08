@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ImportReviewRow } from "@/lib/import-review";
-import { countImportReviewRowsNeedingAttention, countReadyImportRows, countRowsInNeedsReviewCategory, createImportReviewWorkingSet, filterImportReviewRows, filterImportReviewRowsByWorkingSet, importReviewBlockerMessage, importReviewRowBlockers, importReviewRowHasHardBlocker, importReviewRowNeedsAttention } from "@/lib/import-review-readiness";
+import { countImportReviewRowsNeedingAttention, countReadyImportRows, countRowsInNeedsReviewCategory, createImportReviewWorkingSet, defaultImportReviewWorkingSet, filterImportReviewRows, filterImportReviewRowsByWorkingSet, importReviewBlockerMessage, importReviewRowBlockers, importReviewRowHasHardBlocker, importReviewRowNeedsAttention } from "@/lib/import-review-readiness";
+import { getImportReviewPage, importReviewPageCount } from "@/lib/import-review-acceptance";
 import { manualCategories } from "@/lib/manual-categories";
 
 const categoryId = (name: string) => manualCategories.find((category) => category.name === name)!.id;
@@ -37,6 +38,29 @@ describe("import review readiness and filtering", () => {
     expect(importReviewRowHasHardBlocker(needsReview)).toBe(false);
     expect(importReviewRowNeedsAttention(needsReview)).toBe(true);
     expect(countRowsInNeedsReviewCategory([needsReview])).toBe(1);
+  });
+
+  it("starts a large prepared import with just flagged rows across the whole file", () => {
+    const rows = Array.from({ length: 120 }, (_, i) => row({
+      id: `row-${i + 1}`,
+      rowNumber: i + 1,
+      ...(i === 29 || i === 91 ? { categoryId: categoryId("Needs review"), categoryConfirmed: false } : {}),
+      ...(i === 119 ? { amountCents: 0 } : {}),
+    }));
+    const snapshot = rows.map((candidate) => ({ ...candidate }));
+    const workingSet = defaultImportReviewWorkingSet(rows, {});
+    expect(workingSet).toEqual(["row-30", "row-92", "row-120"]);
+    const focused = filterImportReviewRowsByWorkingSet(rows, workingSet!);
+    expect(importReviewPageCount(rows)).toBe(5);
+    expect(importReviewPageCount(focused)).toBe(1);
+    expect(getImportReviewPage(focused, 1).map((candidate) => candidate.id)).toEqual(workingSet);
+    expect(rows).toEqual(snapshot);
+    expect(countReadyImportRows(rows)).toBe(117);
+  });
+
+  it("does not open to an empty exceptions view when there are no flagged rows", () => {
+    expect(defaultImportReviewWorkingSet([row()], {})).toBeNull();
+    expect(defaultImportReviewWorkingSet([], {})).toBeNull();
   });
 
   it("keeps a captured filtered working set stable after category selection", () => {
