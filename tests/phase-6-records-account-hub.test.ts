@@ -10,7 +10,7 @@ describe("records and reports consolidation", () => {
     expect(settingsPanel).toContain('href="/reports"');
     expect(settingsPanel).toContain("Report Centre");
     expect(reportCentre).toContain('href: "/transactions"');
-    expect(reportCentre).toContain("Monthly income and spending");
+    expect(reportCentre).toContain("Monthly activity");
     expect(reportCentre).toContain('href: "/reports/loans"');
     expect(reportCentre).toContain('href: "/reports/properties"');
     expect(reportCentre).toContain("Property records");

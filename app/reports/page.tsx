@@ -1,159 +1,96 @@
 import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
-import {
-  BarChart3,
-  ChevronRight,
-  FileDown,
-  FileText,
-  History,
-  Landmark,
-  PieChart,
-  ReceiptText,
-  Repeat2,
-  ShieldCheck,
-  WalletCards,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { PageHeader, SectionHeader } from "@/components/ui/app-primitives";
+import { PageHeader } from "@/components/ui/app-primitives";
 
-type ReportDestination = {
+type ReportDestination = Readonly<{
   title: string;
-  description: string;
+  description?: string;
   href: string;
-  action: string;
-  icon: LucideIcon;
-};
+}>;
 
-function ReportLink({ report }: Readonly<{ report: ReportDestination }>) {
-  const Icon = report.icon;
+function ReportGroup({
+  headingId,
+  title,
+  description,
+  reports,
+}: Readonly<{
+  headingId: string;
+  title: string;
+  description?: string;
+  reports: readonly ReportDestination[];
+}>) {
   return (
-    <Link
-      href={report.href}
-      className="group flex min-h-28 items-start gap-4 rounded-2xl border border-border bg-surface-base p-4 transition-colors hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:p-5"
-    >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-mint text-brand-teal">
-        <Icon aria-hidden="true" className="h-5 w-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <strong className="block text-base text-foreground">{report.title}</strong>
-        <span className="mt-1 block text-sm leading-5 text-muted">{report.description}</span>
-        <span className="mt-3 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-brand-teal">
-          {report.action}
-          <ChevronRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-        </span>
-      </span>
-    </Link>
+    <section aria-labelledby={headingId}>
+      <div className="mb-2">
+        <h2 id={headingId} className="text-base font-semibold text-foreground">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+      </div>
+      <ul className="divide-y divide-border rounded-xl border border-border bg-surface-base">
+        {reports.map((report) => (
+          <li key={report.href} className="first:[&>a]:rounded-t-xl last:[&>a]:rounded-b-xl">
+            <Link
+              href={report.href}
+              className="flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+            >
+              <span className="min-w-0">
+                {report.title}
+                {report.description ? (
+                  <span className="mt-0.5 block text-xs font-normal text-muted">{report.description}</span>
+                ) : null}
+              </span>
+              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-teal" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-const everydayReports: ReportDestination[] = [
+const monthlyReports: readonly ReportDestination[] = [
+  { title: "Monthly activity", description: "Income, spending and category totals.", href: "/transactions" },
+  { title: "Budget performance", href: "/budgets" },
+  { title: "Regular payments", href: "/regular-payments" },
+];
+
+const financialYearReports: readonly ReportDestination[] = [
+  { title: "Property records", href: "/reports/properties" },
+  { title: "Loan repayment records", href: "/reports/loans" },
   {
-    title: "Monthly income and spending",
-    description: "Choose a month, review money in and money out, and open the transactions behind the totals.",
-    href: "/transactions",
-    action: "Open monthly records",
-    icon: WalletCards,
-  },
-  {
-    title: "Category totals",
-    description: "Use the monthly category chart and full breakdown without changing the transaction list total.",
-    href: "/transactions",
-    action: "View category spending",
-    icon: PieChart,
-  },
-  {
-    title: "Regular payments",
-    description: "Review confirmed recurring payments and suggestions using the existing safe detection rules.",
-    href: "/regular-payments",
-    action: "Open regular payments",
-    icon: Repeat2,
-  },
-  {
-    title: "Budget performance",
-    description: "Compare active monthly category budgets with eligible everyday spending.",
-    href: "/budgets",
-    action: "Open budgets",
-    icon: BarChart3,
+    title: "Accountant pack",
+    description: "Download existing reports and exports.",
+    href: "/reports/accountant-pack",
   },
 ];
 
-const recordReports: ReportDestination[] = [
+const otherRecords: readonly ReportDestination[] = [
   {
-    title: "Loan repayment records",
-    description: "Open an owned Loan Account to review repayment components, matching status and source cashflow.",
-    href: "/reports/loans",
-    action: "Open Loan report",
-    icon: Landmark,
-  },
-  {
-    title: "Property records",
-    description: "Choose a linked Property and Australian financial year, then review or export its accepted record set.",
-    href: "/reports/properties",
-    action: "Open Property report",
-    icon: FileText,
-  },
-  {
-    title: "Import audit history",
-    description: "Review safe import totals and row outcomes. Source CSV content and filenames are never shown.",
+    title: "Import history",
+    description: "Review import totals without viewing the source CSV.",
     href: "/import",
-    action: "Open Import Centre",
-    icon: History,
   },
   {
     title: "Full account export",
-    description: "Download the existing versioned JSON export for your owned SpendGrove account records.",
+    description: "Find your JSON download in data and privacy settings.",
     href: "/settings#data-and-privacy-heading",
-    action: "Open data controls",
-    icon: FileDown,
   },
 ];
 
 export default function ReportsPage() {
   return (
     <AppShell>
-      <PageHeader
-        title="Reports"
-        description="Start with a clear summary, then open the records behind it."
-      />
-
-      <section aria-labelledby="everyday-reports-heading">
-        <SectionHeader
-          title="Everyday money"
-          description="Monthly views use Australian calendar months and the same approved spending rules as Transactions."
+      <PageHeader title="Reports" />
+      <div className="max-w-2xl space-y-6">
+        <ReportGroup headingId="monthly-reports-heading" title="Monthly" reports={monthlyReports} />
+        <ReportGroup
+          headingId="financial-year-reports-heading"
+          title="Financial year"
+          description="1 July to 30 June. For record-keeping, not tax advice."
+          reports={financialYearReports}
         />
-        <div className="grid gap-3 md:grid-cols-2">
-          {everydayReports.map((report) => <ReportLink key={report.title} report={report} />)}
-        </div>
-      </section>
-
-      <section className="mt-8" aria-labelledby="records-and-exports-heading">
-        <SectionHeader
-          title="Records and exports"
-          description="Financial-year reports use 1 July to 30 June and remain organisational tools, not tax advice."
-        />
-        <div className="grid gap-3 md:grid-cols-2">
-          {recordReports.map((report) => <ReportLink key={report.title} report={report} />)}
-        </div>
-      </section>
-
-      <section className="mt-8 rounded-2xl border border-border bg-surface-base p-5" aria-labelledby="accountant-pack-heading">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-mint text-brand-teal">
-            <ReceiptText aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <h2 id="accountant-pack-heading" className="text-base font-semibold text-foreground">Accountant pack preparation</h2>
-            <p className="mt-1 text-sm leading-5 text-muted">
-              Download a structured set of existing reports and exports. No tax conclusion, document upload or accountant access is active here.
-            </p>
-            <Link href="/reports/accountant-pack" className="mt-3 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-              Prepare files
-              <ChevronRight aria-hidden="true" className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </section>
+        <ReportGroup headingId="other-records-heading" title="Other records" reports={otherRecords} />
+      </div>
     </AppShell>
   );
 }

@@ -1,15 +1,28 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../components/app-shell", () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => React.createElement("main", null, children),
+}));
+
+import ReportsPage from "../app/reports/page";
 
 const page = readFileSync("app/reports/accountant-pack/page.tsx", "utf8");
 const service = readFileSync("src/server/accountant-pack.ts", "utf8");
 const manifestRoute = readFileSync("app/api/account/reports/accountant-pack/manifest/route.ts", "utf8");
 const readmeRoute = readFileSync("app/api/account/reports/accountant-pack/readme/route.ts", "utf8");
-const centre = readFileSync("app/reports/page.tsx", "utf8");
 
 describe("Phase 8 accountant-pack UI", () => {
   it("is authenticated, owner-scoped and reachable from Reports", () => {
-    expect(centre).toContain('href="/reports/accountant-pack"');
+    vi.stubGlobal("React", React);
+    try {
+      const reports = renderToStaticMarkup(React.createElement(ReportsPage));
+      expect(reports).toMatch(/<a\b[^>]*href="\/reports\/accountant-pack"[^>]*>\s*<span[^>]*>Accountant pack/u);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(page).toContain("<AppShell>");
     expect(page).toContain("getCurrentUserContext");
     expect(service).toContain("listLoanMetadata");

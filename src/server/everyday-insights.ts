@@ -337,3 +337,29 @@ export async function getEverydayInsights(
   ]);
   return summarizeEverydayInsights(user.userId, expenses, budgets, recurring, months);
 }
+
+
+export async function getRecentHomeTransactions(
+  context: AuthenticatedUserContext | null | undefined,
+  prisma?: Pick<PrismaClient, "transaction">,
+) {
+  const user = requireAuthenticatedUserContext(context);
+  const rows = await (prisma ?? getPrismaClient()).transaction.findMany({
+    where: {
+      userId: user.userId,
+      status: "ACTIVE",
+      deletedAt: null,
+      splitRole: { not: "PARENT" },
+    },
+    orderBy: [{ date: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
+    take: 3,
+    select: { id: true, date: true, description: true, amountCents: true },
+  });
+
+  return rows.map(({ id, date, description, amountCents }) => ({
+    id,
+    date: date.toISOString().slice(0, 10),
+    description,
+    amountCents,
+  }));
+}

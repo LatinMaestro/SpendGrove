@@ -11,15 +11,16 @@ describe("Phase 8 Report Centre", () => {
   it("provides one authenticated responsive hub for existing report and export workflows", () => {
     expect(reports).toContain("<AppShell>");
     expect(reports).toContain('title="Reports"');
-    expect(reports).toContain("Monthly income and spending");
-    expect(reports).toContain("Category totals");
+    expect(reports).toContain("Monthly activity");
+    expect(reports).toContain("category totals");
     expect(reports).toContain("Regular payments");
     expect(reports).toContain("Budget performance");
     expect(reports).toContain("Loan repayment records");
     expect(reports).toContain("Property records");
-    expect(reports).toContain("Import audit history");
+    expect(reports).toContain("Import history");
     expect(reports).toContain("Full account export");
-    expect(reports).toContain("md:grid-cols-2");
+    expect(reports).toContain("divide-y divide-border");
+    expect(reports).not.toContain("md:grid-cols-2");
   });
 
   it("keeps Reports discoverable without crowding the five approved primary destinations", () => {
@@ -34,8 +35,8 @@ describe("Phase 8 Report Centre", () => {
 
   it("protects the route and keeps future or guarded functionality unavailable", () => {
     expect(routePolicy).toContain('"/reports"');
-    expect(reports).toContain('href="/reports/accountant-pack"');
-    expect(reports).toContain("Prepare files");
+    expect(reports).toContain('href: "/reports/accountant-pack"');
+    expect(reports).toContain('title: "Accountant pack"');
     expect(reports).not.toContain("BULK_OPERATIONS_RUNTIME_ENABLED");
     expect(reports).not.toContain("TRANSFER_LINK_RUNTIME_ENABLED");
     expect(reports).not.toContain("PropertyReportReview");

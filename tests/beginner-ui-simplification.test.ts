@@ -35,8 +35,7 @@ describe("Phase 4 Milestone 3 beginner-first UI contract", () => {
 
   it("gives Home one dominant entry action and concise supporting tasks", async () => {
     const [home, navigation] = await Promise.all([readFile(paths.home, "utf8"), readFile(paths.navigation, "utf8")]);
-    expect(home.match(/Import transactions/g)).toHaveLength(1);
-    expect(home.match(/Add transaction/g)).toHaveLength(1);
+    expect(home).not.toMatch(/Quick actions|Import transactions|Add transaction/);
     expect(home).toContain("<EverydayInsights");
     expect(home).toContain('title="Home"');
     expect(home).not.toContain("<FeatureCard");

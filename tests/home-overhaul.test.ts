@@ -17,9 +17,10 @@ describe("Phase 4 Milestone 4 Home redesign", () => {
     expect(homePage).not.toContain("RecurringSuggestions");
   });
 
-  it("keeps only the two approved quick tasks without duplication", () => {
-    expect(homePage.match(/Import transactions/g)).toHaveLength(1);
-    expect(homePage.match(/Add transaction/g)).toHaveLength(1);
+  it("does not render an unconditional list of quick tasks", () => {
+    expect(homePage).not.toMatch(/Quick actions|Import transactions|Add transaction/);
+    expect(insights).toContain("Import CSV");
+    expect(insights).toContain("Add transaction");
   });
 
   it("limits budget and regular-payment previews to three", () => {
@@ -32,7 +33,7 @@ describe("Phase 4 Milestone 4 Home redesign", () => {
   it("keeps category comparisons behind progressive disclosure", () => {
     expect(insights).toContain("<details");
     expect(insights).toContain("Category comparisons");
-    expect(insights).toContain("categoryTrendCopy");
+    expect(insights).toContain("comparisonCopy");
   });
 
   it("shows onboarding only while existing setup is incomplete", () => {

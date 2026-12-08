@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SignInButton, useUser } from "@clerk/nextjs";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
@@ -15,6 +17,7 @@ import {
   Pencil,
   Plus,
   ReceiptText,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -227,11 +230,63 @@ async function setTransactionPropertyLink(transactionId: string, propertyId: str
   return { ok: true as const };
 }
 
-function ModalFrame({ title, description, onClose, children }: Readonly<{ title: string; description: string; onClose: () => void; children: React.ReactNode }>) {
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/45 p-0 backdrop-blur-sm sm:items-center sm:p-6"><section role="dialog" aria-modal="true" aria-labelledby="transaction-modal-title" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-surface-base p-5 shadow-2xl sm:rounded-3xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><h2 id="transaction-modal-title" className="text-2xl font-bold text-brand-deepTeal">{title}</h2><p className="mt-2 text-sm leading-6 text-brand-deepTeal/70">{description}</p></div><button type="button" onClick={onClose} aria-label="Close" className="rounded-full border border-border p-3 text-brand-deepTeal focus:outline-none focus:ring-2 focus:ring-brand-green"><X aria-hidden="true" className="h-5 w-5" /></button></div>{children}</section></div>;
+export function activateTransactionDialog(dialog: HTMLDialogElement, heading: HTMLElement, getFallbackFocus: () => HTMLElement | null) {
+  const document = dialog.ownerDocument;
+  const origin = document.activeElement as HTMLElement | null;
+  dialog.showModal();
+  heading.focus({ preventScroll: true });
+
+  return () => {
+    dialog.close();
+    if (origin?.isConnected && origin !== document.body && typeof origin.focus === "function") {
+      origin.focus({ preventScroll: true });
+      if (document.activeElement === origin) return;
+    }
+    getFallbackFocus()?.focus({ preventScroll: true });
+  };
 }
 
-function TransactionEditor({ editor, duplicateCount, error, isSaving, propertyOptions, onChange, onPropertyEnabledChange, onPropertyLinkChange, onCancel, onSubmit }: Readonly<{ editor: EditorState; duplicateCount: number; error: string; isSaving: boolean; propertyOptions: PropertyOption[]; onChange: (draft: ManualTransactionDraft) => void; onPropertyEnabledChange: (enabled: boolean) => void; onPropertyLinkChange: (propertyId: string | null) => void; onCancel: () => void; onSubmit: () => void }>) {
+function ModalFrame({ title, description, onClose, closeDisabled = false, fallbackFocusRef, children }: Readonly<{
+  title: string;
+  description: string;
+  onClose: () => void;
+  closeDisabled?: boolean;
+  fallbackFocusRef: React.RefObject<HTMLButtonElement | null>;
+  children: React.ReactNode;
+}>) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const heading = headingRef.current;
+    if (!dialog || !heading) return;
+    return activateTransactionDialog(dialog, heading, () => fallbackFocusRef.current);
+  }, [fallbackFocusRef]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="transaction-modal-title"
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-foreground/45 backdrop:backdrop-blur-sm"
+      onCancel={(event) => { event.preventDefault(); if (!closeDisabled) onClose(); }}
+    >
+      <div className="flex h-full items-end justify-center sm:items-center sm:p-6">
+        <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-surface-base p-5 shadow-2xl sm:rounded-3xl sm:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 ref={headingRef} tabIndex={-1} id="transaction-modal-title" className="text-2xl font-bold text-brand-deepTeal">{title}</h2>
+              <p className="mt-2 text-sm leading-6 text-brand-deepTeal/70">{description}</p>
+            </div>
+            <button type="button" disabled={closeDisabled} onClick={onClose} aria-label="Close" className="rounded-full border border-border p-3 text-brand-deepTeal focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"><X aria-hidden="true" className="h-5 w-5" /></button>
+          </div>
+          {children}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function TransactionEditor({ fallbackFocusRef, editor, duplicateCount, error, isSaving, propertyOptions, onChange, onPropertyEnabledChange, onPropertyLinkChange, onCancel, onSubmit }: Readonly<{ fallbackFocusRef: React.RefObject<HTMLButtonElement | null>; editor: EditorState; duplicateCount: number; error: string; isSaving: boolean; propertyOptions: PropertyOption[]; onChange: (draft: ManualTransactionDraft) => void; onPropertyEnabledChange: (enabled: boolean) => void; onPropertyLinkChange: (propertyId: string | null) => void; onCancel: () => void; onSubmit: () => void }>) {
   const categoryGroups = getManualCategoryGroups(editor.draft.type);
   const heading = editor.mode === "edit" ? "Edit transaction" : editor.mode === "duplicate" ? "Review duplicated draft" : "Add transaction";
   const description = editor.mode === "duplicate" ? "This is an unsaved manual copy. Review it before choosing Save transaction." : "Saved to your SpendGrove account as cleaned fields and integer cents.";
@@ -241,7 +296,7 @@ function TransactionEditor({ editor, duplicateCount, error, isSaving, propertyOp
     onChange({ ...editor.draft, type, categoryId: firstCategory.id });
   }
 
-  return <ModalFrame title={heading} description={description} onClose={onCancel}>
+  return <ModalFrame title={heading} description={description} onClose={onCancel} closeDisabled={isSaving} fallbackFocusRef={fallbackFocusRef}>
     <form className="mt-6 space-y-5" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
       <fieldset disabled={isSaving}><legend className="text-sm font-bold text-brand-deepTeal">Transaction type</legend><div className="mt-2 grid grid-cols-3 gap-2">{(Object.keys(typeLabels) as ManualTransactionType[]).map((type) => <button key={type} type="button" aria-pressed={editor.draft.type === type} onClick={() => changeType(type)} className={`min-h-12 rounded-2xl px-3 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-brand-green ${editor.draft.type === type ? "bg-brand-deepTeal text-white" : "border border-border bg-surface-mint text-brand-deepTeal"}`}>{typeLabels[type]}</button>)}</div></fieldset>
       <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-brand-deepTeal">Amount (AUD)<input disabled={isSaving} value={editor.draft.amountInput} onChange={(event) => onChange({ ...editor.draft, amountInput: event.target.value })} inputMode="decimal" placeholder="0.00" required className="mt-2 min-h-12 w-full rounded-2xl border border-border bg-white px-4 font-normal outline-none focus:border-brand-green focus:ring-2 focus:ring-brand-green/20" /><span className="mt-2 block text-xs font-normal leading-5 text-brand-deepTeal/65">{editor.draft.type === "TRANSFER" ? "Use a minus sign for an outgoing transfer." : "Enter a positive amount; the type controls its direction."}</span></label><label className="text-sm font-bold text-brand-deepTeal">Date<input disabled={isSaving} type="date" value={editor.draft.date} onChange={(event) => onChange({ ...editor.draft, date: event.target.value })} required className="mt-2 min-h-12 w-full rounded-2xl border border-border bg-white px-4 font-normal outline-none focus:border-brand-green focus:ring-2 focus:ring-brand-green/20" /></label></div>
@@ -279,7 +334,7 @@ function SignedOutFallback() {
   return <div className="space-y-5"><section className="rounded-[2rem] border border-border bg-surface-base p-5 shadow-soft sm:p-6"><div className="flex items-start gap-4"><div className="rounded-2xl bg-surface-mint p-3 text-brand-green"><Cloud aria-hidden="true" className="h-6 w-6" /></div><div><p className="text-sm font-semibold text-brand-teal">Saved to your account</p><h2 className="mt-1 text-2xl font-bold text-brand-deepTeal">Sign in to view account transactions</h2><p className="mt-2 max-w-xl text-sm leading-6 text-brand-deepTeal/70">You can still use the browser-local manual prototype below. Signed-in manual and imported transactions are saved server-side and scoped to your SpendGrove user.</p><SignInButton mode="modal"><button className="mt-4 min-h-12 rounded-full bg-brand-green px-5 text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-brand-deepTeal" type="button">Sign in for account storage</button></SignInButton></div></div></section><ManualTransactions /></div>;
 }
 
-function DurableManualTransactionsExperience() {
+function DurableManualTransactionsExperience({ openCreateOnArrival }: { openCreateOnArrival: boolean }) {
   const [transactions, setTransactions] = useState<AccountTransaction[]>([]);
   const [categorySpending, setCategorySpending] = useState<MonthlyCategorySpending | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -291,6 +346,7 @@ function DurableManualTransactionsExperience() {
   const [hasLaterTransactions, setHasLaterTransactions] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [accountWarning, setAccountWarning] = useState("");
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorError, setEditorError] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -367,7 +423,24 @@ function DurableManualTransactionsExperience() {
   const deleteTransaction = activeTransactions.find((transaction) => transaction.id === deleteId);
   const duplicateCount = useMemo(() => { if (!editor) return 0; try { const candidate = validateManualTransactionDraft(editor.draft); return findManualTransactionDuplicates(transactions as ManualTransaction[], candidate, editor.transactionId).length; } catch { return 0; } }, [editor, transactions]);
 
-  function openCreate() { setEditorError(""); setEditor({ mode: "create", draft: createEmptyDraft(), propertyLinkEnabled: false, propertyLinkPropertyId: null, initialPropertyLinkPropertyId: null, propertyLinkStatus: propertyOptionsStatus }); }
+  const openCreate = useCallback(() => {
+    setEditorError("");
+    setEditor({ mode: "create", draft: createEmptyDraft(), propertyLinkEnabled: false, propertyLinkPropertyId: null, initialPropertyLinkPropertyId: null, propertyLinkStatus: propertyOptionsStatus });
+  }, [propertyOptionsStatus]);
+  useEffect(() => {
+    if (!openCreateOnArrival) return;
+    const destination = new URL(window.location.href);
+    const actions = destination.searchParams.getAll("action");
+    if (actions.length !== 1 || actions[0] !== "add") return;
+    destination.searchParams.delete("action");
+    window.history.replaceState(null, "", destination);
+    openCreate();
+  }, [openCreateOnArrival, openCreate]);
+  const ledgerFilterCount = Number(ledgerDirectionFilter !== "ALL") + Number(ledgerCategoryFilter !== "ALL");
+  function clearLedgerFilters() {
+    setLedgerDirectionFilter("ALL");
+    setLedgerCategoryFilter("ALL");
+  }
   function openEdit(transaction: AccountTransaction) {
     setDetailId(null);
     setEditorError("");
@@ -412,8 +485,9 @@ function DurableManualTransactionsExperience() {
   }
 
   return <div className="space-y-6">
-    <div className="flex justify-end">
-      <button type="button" onClick={openCreate} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+    <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+      <Link href="/import" className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-brand-evergreen underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus">Import CSV</Link>
+      <button ref={addButtonRef} type="button" onClick={openCreate} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
         <Plus aria-hidden="true" className="h-4 w-4" /> Add transaction
       </button>
     </div>
@@ -426,37 +500,41 @@ function DurableManualTransactionsExperience() {
         <h2 aria-live="polite" className="text-center text-base font-bold text-foreground sm:text-lg">{selectedMonthLabel}</h2>
         <button type="button" aria-label="Next month" disabled={!hasLaterTransactions} onClick={() => { setShowBreakdown(false); setCategoryFilter(null); setSelectedMonth((month) => shiftMonthKey(month, 1)); }} className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-30"><ChevronRight aria-hidden="true" className="h-5 w-5" /></button>
       </nav>
-      <label className="mt-3 block">
-        <span className="sr-only">Search this month</span>
-        <div className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-focus">
-          <FileSearch aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-          <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search this month" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted" />
-          {searchQuery && <button type="button" onClick={() => setSearchQuery("")} className="min-h-9 rounded-lg px-2 text-xs font-bold text-brand-evergreen">Clear</button>}
-        </div>
-      </label>
-      <div className="mt-3 hidden gap-3 border-t border-border pt-3 lg:grid lg:grid-cols-[1fr_1fr_auto] lg:items-end">
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-muted">Direction</span>
-          <select value={ledgerDirectionFilter} onChange={(event) => setLedgerDirectionFilter(event.target.value as LedgerDirectionFilter)} className="min-h-11 w-full rounded-xl border border-border bg-surface-base px-3 text-sm font-semibold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-            <option value="ALL">All directions</option>
-            <option value="EXPENSE">Money out</option>
-            <option value="INCOME">Money in</option>
-            <option value="TRANSFER">Transfers</option>
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-muted">Category</span>
-          <select value={ledgerCategoryFilter} onChange={(event) => setLedgerCategoryFilter(event.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-surface-base px-3 text-sm font-semibold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-            <option value="ALL">All categories</option>
-            {availableLedgerCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-          </select>
-        </label>
-        {(ledgerDirectionFilter !== "ALL" || ledgerCategoryFilter !== "ALL") && (
-          <button type="button" onClick={() => { setLedgerDirectionFilter("ALL"); setLedgerCategoryFilter("ALL"); }} className="min-h-11 rounded-xl px-3 text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-            Clear filters
-          </button>
-        )}
+      <div className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-border bg-surface-subtle px-3 focus-within:ring-2 focus-within:ring-focus">
+        <FileSearch aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+        <input aria-label="Search this month" type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search this month" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden" />
+        {searchQuery && <button type="button" onClick={() => setSearchQuery("")} aria-label="Clear search" className="min-h-11 rounded-lg px-2 text-xs font-semibold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus">Clear</button>}
       </div>
+      <details className="group mt-2">
+        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
+          <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+          Filters{ledgerFilterCount ? ` (${ledgerFilterCount} active)` : ""}
+          <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="mt-1 grid gap-3 border-t border-border pt-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-muted">Direction</span>
+            <select value={ledgerDirectionFilter} onChange={(event) => setLedgerDirectionFilter(event.target.value as LedgerDirectionFilter)} className="min-h-11 w-full rounded-xl border border-border bg-surface-base px-3 text-sm font-semibold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+              <option value="ALL">All directions</option>
+              <option value="EXPENSE">Money out</option>
+              <option value="INCOME">Money in</option>
+              <option value="TRANSFER">Transfers</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-muted">Category</span>
+            <select value={ledgerCategoryFilter} onChange={(event) => setLedgerCategoryFilter(event.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-surface-base px-3 text-sm font-semibold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+              <option value="ALL">All categories</option>
+              {availableLedgerCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </select>
+          </label>
+          {ledgerFilterCount > 0 && (
+            <button type="button" onClick={clearLedgerFilters} className="min-h-11 rounded-xl px-3 text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+              Clear filters
+            </button>
+          )}
+        </div>
+      </details>
     </section>
 
     {isReady && showBreakdown && categorySpending ? (
@@ -468,9 +546,14 @@ function DurableManualTransactionsExperience() {
       />
     ) : (
       <>
-        {isReady && categorySpending ? (
-          <MonthlyCategoryChart monthLabel={selectedMonthLabel} spending={categorySpending} onViewBreakdown={() => setShowBreakdown(true)} />
-        ) : isReady ? (
+        {isReady && categorySpending && categorySpending.totalCents > 0 ? (
+          <details className="rounded-xl border border-border bg-surface-base px-3">
+            <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-semibold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus">Category spending</summary>
+            <div className="pb-3">
+              <MonthlyCategoryChart monthLabel={selectedMonthLabel} spending={categorySpending} onViewBreakdown={() => setShowBreakdown(true)} />
+            </div>
+          </details>
+        ) : isReady && !categorySpending && activeTransactions.length > 0 ? (
           <section className="rounded-2xl border border-border bg-surface-base p-4" role="status">
             <p className="text-sm font-semibold text-foreground">Spending summary unavailable</p>
             <button type="button" onClick={() => setRefreshKey((current) => current + 1)} className="mt-2 min-h-11 rounded-xl px-3 text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">Try again</button>
@@ -483,7 +566,6 @@ function DurableManualTransactionsExperience() {
         <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-surface-mint text-brand-evergreen"><ReceiptText aria-hidden="true" className="h-5 w-5" /></div>
         <h2 className="mt-4 text-lg font-bold text-foreground">No transactions in {selectedMonthLabel}.</h2>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted">Move to another month, add a transaction or import a reviewed CSV.</p>
-        <button type="button" onClick={openCreate} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><Plus aria-hidden="true" className="h-4 w-4" /> Add transaction</button>
       </section>
     ) : (
       <section aria-labelledby="transaction-list-heading">
@@ -498,7 +580,7 @@ function DurableManualTransactionsExperience() {
           {searchQuery && <p className="text-xs text-muted">Search is limited to {selectedMonthLabel}</p>}
         </div>
         {filteredTransactions.length === 0 ? (
-          <div className="rounded-2xl border border-border bg-surface-base p-6 text-center"><p className="font-semibold text-foreground">No matching transactions</p><button type="button" onClick={() => setSearchQuery("")} className="mt-3 min-h-11 rounded-xl px-3 text-sm font-bold text-brand-evergreen">Clear search</button></div>
+          <div className="rounded-2xl border border-border bg-surface-base p-6 text-center"><p className="font-semibold text-foreground">No matching transactions</p><button type="button" onClick={() => { setSearchQuery(""); setCategoryFilter(null); clearLedgerFilters(); }} className="mt-3 min-h-11 rounded-xl px-3 text-sm font-bold text-brand-evergreen focus-visible:ring-2 focus-visible:ring-focus">Clear search and filters</button></div>
         ) : (
           <>
             <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-base lg:hidden">
@@ -577,16 +659,16 @@ function DurableManualTransactionsExperience() {
       <p className="pb-2">Only the cleaned details you reviewed are saved to your account. Removed transactions stay out of the active list.</p>
     </details>
 
-    {editor && <TransactionEditor editor={editor} duplicateCount={duplicateCount} error={editorError} isSaving={isSaving} propertyOptions={propertyOptions} onChange={(draft) => { setEditor({ ...editor, draft }); setEditorError(""); }} onPropertyEnabledChange={(enabled) => setEditor({ ...editor, propertyLinkEnabled: enabled, propertyLinkPropertyId: enabled ? editor.propertyLinkPropertyId : null })} onPropertyLinkChange={(propertyId) => setEditor({ ...editor, propertyLinkPropertyId: propertyId })} onCancel={() => setEditor(null)} onSubmit={saveEditor} />}
-    {detailTransaction && <ModalFrame title="Transaction details" description={detailTransaction.source === "IMPORTED" ? "A cleaned transaction created from a reviewed import." : "A manual account entry."} onClose={() => setDetailId(null)}>{detailNeedsCorrection && <div role="status" className="mt-6 rounded-2xl border border-warning-amber/30 bg-warning-amber/10 p-4"><p className="font-bold text-foreground">This transaction needs correction</p><p className="mt-1 text-sm text-muted">The amount and transaction direction do not agree.</p></div>}<dl className="mt-6 space-y-4 rounded-2xl bg-surface-subtle p-4"><div><dt className="text-xs font-bold text-muted">Description</dt><dd className="mt-1 text-lg font-bold text-foreground">{detailTransaction.description}</dd></div><div className="grid gap-4 sm:grid-cols-2"><div><dt className="text-xs font-bold text-muted">Amount</dt><dd className="mt-1 font-bold text-foreground">{formatAudFromCents(detailTransaction.amountCents)}</dd></div><div><dt className="text-xs font-bold text-muted">Date</dt><dd className="mt-1 font-bold text-foreground">{formatAustralianTransactionDate(detailTransaction.date)}</dd></div><div><dt className="text-xs font-bold text-muted">Category</dt><dd className="mt-1 font-bold text-foreground">{getManualCategory(detailTransaction.categoryId)?.name}</dd></div><div><dt className="text-xs font-bold text-muted">Source</dt><dd className="mt-1 font-bold text-foreground">{detailTransaction.source === "IMPORTED" ? "Imported" : "Manual"}</dd></div></div>{detailTransaction.notes && <div><dt className="text-xs font-bold text-muted">Notes</dt><dd className="mt-1 text-foreground">{detailTransaction.notes}</dd></div>}{detailTransaction.csvMatchHint && <div className="flex gap-2 text-sm text-foreground"><FileSearch aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-teal" /><p>Marked as a possible match for a future CSV row. No CSV has been accessed.</p></div>}</dl><TransactionPropertyLinkPanel transactionId={detailTransaction.id} /><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => openDuplicate(detailTransaction)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 text-sm font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><Copy aria-hidden="true" className="h-4 w-4" /> Duplicate</button><button type="button" onClick={() => { setDetailId(null); setDeleteId(detailTransaction.id); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-danger-red/40 px-4 text-sm font-bold text-danger-red focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-red"><Trash2 aria-hidden="true" className="h-4 w-4" /> Delete</button><button type="button" onClick={() => openEdit(detailTransaction)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><Pencil aria-hidden="true" className="h-4 w-4" /> {detailNeedsCorrection ? "Review transaction" : "Edit"}</button></div></ModalFrame>}
-    {deleteTransaction && <ModalFrame title="Delete transaction?" description="This entry will be removed from your active transaction list and kept recoverable." onClose={() => setDeleteId(null)}><div className="mt-6 rounded-2xl bg-danger-red/5 p-4"><p className="font-bold text-foreground">{deleteTransaction.description}</p><p className="mt-1 text-sm text-muted">{formatAustralianTransactionDate(deleteTransaction.date)} · {formatAudFromCents(deleteTransaction.amountCents)}</p></div>{accountWarning && <p role="alert" className="mt-4 rounded-xl bg-danger-red/10 p-4 text-sm font-semibold text-danger-red">{accountWarning}</p>}<div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><button disabled={isSaving} type="button" onClick={() => setDeleteId(null)} className="min-h-11 rounded-xl border border-border px-4 text-sm font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">Keep transaction</button><button disabled={isSaving} type="button" onClick={confirmDelete} className="min-h-11 rounded-xl bg-danger-red px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-red">{isSaving ? "Deleting…" : "Delete transaction"}</button></div></ModalFrame>}
+    {editor && <TransactionEditor fallbackFocusRef={addButtonRef} editor={editor.mode === "edit" ? editor : { ...editor, propertyLinkStatus: propertyOptionsStatus }} duplicateCount={duplicateCount} error={editorError} isSaving={isSaving} propertyOptions={propertyOptions} onChange={(draft) => { setEditor({ ...editor, draft }); setEditorError(""); }} onPropertyEnabledChange={(enabled) => setEditor({ ...editor, propertyLinkEnabled: enabled, propertyLinkPropertyId: enabled ? editor.propertyLinkPropertyId : null })} onPropertyLinkChange={(propertyId) => setEditor({ ...editor, propertyLinkPropertyId: propertyId })} onCancel={() => setEditor(null)} onSubmit={saveEditor} />}
+    {detailTransaction && <ModalFrame title="Transaction details" description={detailTransaction.source === "IMPORTED" ? "A cleaned transaction created from a reviewed import." : "A manual account entry."} onClose={() => setDetailId(null)} fallbackFocusRef={addButtonRef}>{detailNeedsCorrection && <div role="status" className="mt-6 rounded-2xl border border-warning-amber/30 bg-warning-amber/10 p-4"><p className="font-bold text-foreground">This transaction needs correction</p><p className="mt-1 text-sm text-muted">The amount and transaction direction do not agree.</p></div>}<dl className="mt-6 space-y-4 rounded-2xl bg-surface-subtle p-4"><div><dt className="text-xs font-bold text-muted">Description</dt><dd className="mt-1 text-lg font-bold text-foreground">{detailTransaction.description}</dd></div><div className="grid gap-4 sm:grid-cols-2"><div><dt className="text-xs font-bold text-muted">Amount</dt><dd className="mt-1 font-bold text-foreground">{formatAudFromCents(detailTransaction.amountCents)}</dd></div><div><dt className="text-xs font-bold text-muted">Date</dt><dd className="mt-1 font-bold text-foreground">{formatAustralianTransactionDate(detailTransaction.date)}</dd></div><div><dt className="text-xs font-bold text-muted">Category</dt><dd className="mt-1 font-bold text-foreground">{getManualCategory(detailTransaction.categoryId)?.name}</dd></div><div><dt className="text-xs font-bold text-muted">Source</dt><dd className="mt-1 font-bold text-foreground">{detailTransaction.source === "IMPORTED" ? "Imported" : "Manual"}</dd></div></div>{detailTransaction.notes && <div><dt className="text-xs font-bold text-muted">Notes</dt><dd className="mt-1 text-foreground">{detailTransaction.notes}</dd></div>}{detailTransaction.csvMatchHint && <div className="flex gap-2 text-sm text-foreground"><FileSearch aria-hidden="true" className="h-5 w-5 shrink-0 text-brand-teal" /><p>Marked as a possible match for a future CSV row. No CSV has been accessed.</p></div>}</dl><TransactionPropertyLinkPanel transactionId={detailTransaction.id} /><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => openDuplicate(detailTransaction)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 text-sm font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><Copy aria-hidden="true" className="h-4 w-4" /> Duplicate</button><button type="button" onClick={() => { setDetailId(null); setDeleteId(detailTransaction.id); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-danger-red/40 px-4 text-sm font-bold text-danger-red focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-red"><Trash2 aria-hidden="true" className="h-4 w-4" /> Delete</button><button type="button" onClick={() => openEdit(detailTransaction)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><Pencil aria-hidden="true" className="h-4 w-4" /> {detailNeedsCorrection ? "Review transaction" : "Edit"}</button></div></ModalFrame>}
+    {deleteTransaction && <ModalFrame title="Delete transaction?" description="This entry will be removed from your active transaction list and kept recoverable." onClose={() => setDeleteId(null)} closeDisabled={isSaving} fallbackFocusRef={addButtonRef}><div className="mt-6 rounded-2xl bg-danger-red/5 p-4"><p className="font-bold text-foreground">{deleteTransaction.description}</p><p className="mt-1 text-sm text-muted">{formatAustralianTransactionDate(deleteTransaction.date)} · {formatAudFromCents(deleteTransaction.amountCents)}</p></div>{accountWarning && <p role="alert" className="mt-4 rounded-xl bg-danger-red/10 p-4 text-sm font-semibold text-danger-red">{accountWarning}</p>}<div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><button disabled={isSaving} type="button" onClick={() => setDeleteId(null)} className="min-h-11 rounded-xl border border-border px-4 text-sm font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">Keep transaction</button><button disabled={isSaving} type="button" onClick={confirmDelete} className="min-h-11 rounded-xl bg-danger-red px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-red">{isSaving ? "Deleting…" : "Delete transaction"}</button></div></ModalFrame>}
   </div>;
 
 }
 
-export function DurableManualTransactions() {
+export function DurableManualTransactions({ openCreateOnArrival = false }: { openCreateOnArrival?: boolean }) {
   const { isLoaded, isSignedIn } = useUser();
   if (!isLoaded) return <section className="rounded-[2rem] border border-border bg-surface-base p-8 text-center shadow-soft" aria-busy="true"><p className="font-semibold text-brand-deepTeal/70">Checking your account session…</p></section>;
   if (!isSignedIn) return <SignedOutFallback />;
-  return <DurableManualTransactionsExperience />;
+  return <DurableManualTransactionsExperience openCreateOnArrival={openCreateOnArrival} />;
 }
