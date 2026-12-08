@@ -1,0 +1,4 @@
+Time,BSB/Account Number,Transaction Type,Payee,Description,Category,Tags,Subtotal,Currency,Subtotal (Transaction Currency),Fee (AUD),Round Up (AUD),Total (AUD),Payment Method,Settled Date
+2026-07-17T00:30:00+10:00,BSB 000-111 Account 00000111,Purchase,Fictional Cafe,"Fictional Cafe, Test Market",Food,"test, travel",-20.60,USD,-13.00,-0.40,-1.00,-22.00,,2026-07-19
+18/07/2026 2:19 PM,BSB 000-111 Account 00000111,Deposit,Fictional Name,Fictional incoming payment,,"test, verifying",1250.00,AUD,1250.00,0.00,0.00,1250.00,Osko,19/07/2026
+19/07/2026 09:10:15,BSB 000-111 Account 00000111,Round Up,,Fictional round-up,,"test, verifying",0.00,AUD,0.00,0.00,-0.25,-0.25,,19/07/2026

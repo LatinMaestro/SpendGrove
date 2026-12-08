@@ -1,4 +1,4 @@
-import type { CsvColumnAssessment, CsvMapping, CsvColumnRole, TransientCsvDocument } from "@/lib/csv-import";
+import { firstCsvTransactionRecordNumber, type CsvColumnAssessment, type CsvMapping, type CsvColumnRole, type TransientCsvDocument } from "@/lib/csv-import";
 
 const reviewSourceRoles = new Set<CsvColumnRole>([
   "DATE",
@@ -33,7 +33,7 @@ export function createTransientImportReviewSourceDetails(
   );
 
   return Object.fromEntries(document.rows.map((sourceRow, index) => {
-    const rowNumber = index + (document.hasHeader ? 2 : 1);
+    const rowNumber = index + firstCsvTransactionRecordNumber(document);
     const fields = visibleColumns
       .map((column): ImportReviewSourceField => ({
         label: column.safeLabel,

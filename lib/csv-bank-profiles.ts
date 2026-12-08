@@ -19,6 +19,14 @@ export type EverydayBankFormatEntry = {
   profiles: readonly ConfirmedEverydayCsvProfile[];
 };
 
+export const UP_EVERYDAY_PROFILE_ID = "up-everyday-v1";
+// Published Up retail transaction-export columns. Do not accept a partial
+// signature that could confuse Subtotal or a foreign-currency amount with AUD.
+export const upRetailRequiredHeaders = [
+  "time", "transaction type", "payee", "description", "subtotal",
+  "currency", "subtotal (transaction currency)", "total (aud)",
+] as const;
+
 const profile = (value: ConfirmedEverydayCsvProfile) => value;
 
 export const everydayBankFormatRegister: readonly EverydayBankFormatEntry[] = [
@@ -97,7 +105,22 @@ export const everydayBankFormatRegister: readonly EverydayBankFormatEntry[] = [
   { bankId: "adelaide", bankName: "Adelaide Bank", aliases: [], supportStatus: "GENERIC_ONLY", profiles: [] },
   { bankId: "boq", bankName: "BOQ", aliases: ["Bank of Queensland"], supportStatus: "GENERIC_ONLY", profiles: [] },
   { bankId: "ubank", bankName: "ubank", aliases: ["UBank"], supportStatus: "GENERIC_ONLY", profiles: [] },
-  { bankId: "up", bankName: "Up", aliases: ["Up Bank"], supportStatus: "GENERIC_ONLY", profiles: [] },
+  {
+    bankId: "up",
+    bankName: "Up",
+    aliases: ["Up Bank"],
+    supportStatus: "CONFIRMED_PROFILE",
+    profiles: [profile({
+      id: UP_EVERYDAY_PROFILE_ID,
+      bankId: "up",
+      bankName: "Up",
+      displayName: "Up transaction CSV",
+      requiredHeaders: upRetailRequiredHeaders,
+      optionalHeaders: ["bsb/account number", "fee (aud)", "round up (aud)", "settled date"],
+      amountMode: "SIGNED_AMOUNT",
+      fixtureIds: ["up-everyday.csv"],
+    })],
+  },
   { bankId: "great-southern", bankName: "Great Southern Bank", aliases: [], supportStatus: "GENERIC_ONLY", profiles: [] },
   { bankId: "heritage", bankName: "Heritage Bank", aliases: ["Heritage"], supportStatus: "GENERIC_ONLY", profiles: [] },
   { bankId: "peoples-choice", bankName: "People's Choice", aliases: ["People’s Choice"], supportStatus: "GENERIC_ONLY", profiles: [] },
