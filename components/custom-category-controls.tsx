@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Archive, Cloud, Pencil, Plus, RotateCcw } from "lucide-react";
 import {
   createAccountCustomCategory,
@@ -40,7 +40,23 @@ function fallbackGroupForType(type: ManualCategoryType): CustomCategoryGroup {
   return "Everyday spending";
 }
 
-export function useCustomCategoryCatalogue() {
+type ScopedCategoryCatalogue = {
+  accountActive: boolean;
+  lifetime: Readonly<{ current: boolean }>;
+};
+
+export function useCustomCategoryCatalogue(scope?: ScopedCategoryCatalogue) {
+  const accountActive = scope?.accountActive ?? true;
+  const lifetime = scope?.lifetime;
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  function accountCurrent() {
+    return mounted.current && accountActive && (lifetime?.current ?? true);
+  }
+
   const [categories, setCategories] = useState<CustomCategory[]>([]);
   const [storageMode, setStorageMode] = useState<"loading" | "account" | "unavailable">("loading");
   const [storageAvailable, setStorageAvailable] = useState(true);
@@ -49,10 +65,11 @@ export function useCustomCategoryCatalogue() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
+    if (!accountActive) return;
     let cancelled = false;
 
     void listAccountCustomCategories().then((result) => {
-      if (cancelled) return;
+      if (cancelled || !mounted.current || (lifetime && !lifetime.current)) return;
       if (!result.ok) {
         setStorageMode("unavailable");
         setStorageAvailable(false);
@@ -65,16 +82,17 @@ export function useCustomCategoryCatalogue() {
       setStorageMode("account");
       setStorageAvailable(true);
     }).catch(() => {
-      if (cancelled) return;
+      if (cancelled || !mounted.current || (lifetime && !lifetime.current)) return;
       setStorageMode("unavailable");
       setStorageAvailable(false);
       setNotice("Account categories are unavailable right now. Your browser-only categories were not changed.");
     });
 
     return () => { cancelled = true; };
-  }, []);
+  }, [accountActive, lifetime]);
 
   function setCatalogue(nextCategories: CustomCategory[]) {
+    if (!accountCurrent()) return;
     setCategories(nextCategories);
     setRuntimeCustomCategories(nextCategories);
   }
@@ -93,7 +111,7 @@ export function useCustomCategoryCatalogue() {
     );
     if (!newCategory) throw new Error("The category could not be created.");
 
-    if (storageMode !== "account") {
+    if (!accountCurrent() || storageMode !== "account") {
       throw new Error("Account categories are still loading. Please try again.");
     }
 
@@ -101,6 +119,7 @@ export function useCustomCategoryCatalogue() {
     setCatalogue(nextCategories);
     setNotice("Saving category to your account…");
     void createAccountCustomCategory(newCategory).then((result) => {
+      if (!accountCurrent()) return;
       if (result.ok) {
         setCatalogue(result.categories);
         setNotice("Category created and saved to your account.");
@@ -109,6 +128,7 @@ export function useCustomCategoryCatalogue() {
         setNotice(result.error);
       }
     }).catch(() => {
+      if (!accountCurrent()) return;
       setCatalogue(previous);
       setNotice("The category could not be saved to your account. Please try again.");
     });
@@ -117,7 +137,7 @@ export function useCustomCategoryCatalogue() {
 
   function rename(categoryId: string, name: string) {
     const nextCategories = renameCustomCategory(categories, categoryId, name);
-    if (storageMode !== "account") {
+    if (!accountCurrent() || storageMode !== "account") {
       setNotice("Account categories are unavailable. Your browser-only categories were not changed.");
       return;
     }
@@ -125,6 +145,7 @@ export function useCustomCategoryCatalogue() {
     const previous = categories;
     setCatalogue(nextCategories);
     void updateAccountCustomCategory(categoryId, { name }).then((result) => {
+      if (!accountCurrent()) return;
       if (result.ok) {
         setCatalogue(result.categories);
         setNotice("Category renamed in your account.");
@@ -133,6 +154,7 @@ export function useCustomCategoryCatalogue() {
         setNotice(result.error);
       }
     }).catch(() => {
+      if (!accountCurrent()) return;
       setCatalogue(previous);
       setNotice("The category name could not be saved to your account.");
     });
@@ -140,7 +162,7 @@ export function useCustomCategoryCatalogue() {
 
   function setArchived(categoryId: string, isArchived: boolean) {
     const nextCategories = setCustomCategoryArchived(categories, categoryId, isArchived);
-    if (storageMode !== "account") {
+    if (!accountCurrent() || storageMode !== "account") {
       setNotice("Account categories are unavailable. Your browser-only categories were not changed.");
       return;
     }
@@ -148,6 +170,7 @@ export function useCustomCategoryCatalogue() {
     const previous = categories;
     setCatalogue(nextCategories);
     void updateAccountCustomCategory(categoryId, { isArchived }).then((result) => {
+      if (!accountCurrent()) return;
       if (result.ok) {
         setCatalogue(result.categories);
         setNotice(isArchived ? "Category archived in your account." : "Category restored in your account.");
@@ -156,6 +179,7 @@ export function useCustomCategoryCatalogue() {
         setNotice(result.error);
       }
     }).catch(() => {
+      if (!accountCurrent()) return;
       setCatalogue(previous);
       setNotice("The category change could not be saved to your account.");
     });
