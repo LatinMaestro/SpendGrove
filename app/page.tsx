@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { BarChart3, FileUp, Plus } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { EverydayInsights } from "@/components/everyday-insights";
-import { OnboardingPrompt } from "@/components/onboarding-prompt";
 import { PageHeader } from "@/components/ui/app-primitives";
 import { getBuildSafeClerkEnvStatus, getBuildSafeDatabaseEnvStatus } from "@/src/server/env";
 
@@ -13,42 +11,18 @@ export default function HomePage() {
 
   return (
     <AppShell>
-      <PageHeader
-        title="Home"
-        description="Your everyday money for this month."
-        action={
-          <Link
-            href="/import"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white transition-colors hover:bg-brand-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <FileUp aria-hidden="true" className="h-4 w-4" />
-            Import transactions
-          </Link>
-        }
-      />
-
-      <OnboardingPrompt />
-      <EverydayInsights accountPersistenceAvailable={accountPersistenceAvailable} />
-
-      <section className="mt-7 border-t border-border pt-5" aria-labelledby="quick-actions-heading">
-        <h2 id="quick-actions-heading" className="text-sm font-semibold text-muted">Quick actions</h2>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Link
-            href="/transactions"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface-base px-4 text-sm font-bold text-brand-evergreen transition-colors hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            Add transaction
-          </Link>
+      <div className="mx-auto max-w-3xl">
+        <PageHeader title="Home" />
+        <EverydayInsights accountPersistenceAvailable={accountPersistenceAvailable} />
+        <div className="mt-6 px-1 sm:px-2">
           <Link
             href="/reports"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-surface-base px-4 text-sm font-bold text-brand-evergreen transition-colors hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            className="inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-evergreen underline decoration-brand-evergreen/40 underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
           >
-            <BarChart3 aria-hidden="true" className="h-4 w-4" />
             View reports
           </Link>
         </div>
-      </section>
+      </div>
     </AppShell>
   );
 }

@@ -12,12 +12,13 @@ describe("everyday dashboard and trend insight UI", () => {
     const component = await readFile(componentPath, "utf8");
 
     for (const copy of [
-      "Spent this month",
+      "Everyday spending",
       "Budgets",
       "Regular payments",
       "View transactions",
-      "Add another month of transactions to see a comparison",
-      "Set a monthly limit for a category you want to watch.",
+      "No transactions yet",
+      "Import CSV",
+      "Recent transactions",
     ]) {
       expect(component).toContain(copy);
     }
@@ -55,7 +56,7 @@ describe("everyday dashboard and trend insight UI", () => {
     ]);
 
     expect(home).toContain("<EverydayInsights");
-    expect(component).toContain('fetch("/api/account/insights"');
+    expect(component).toContain('fetch("/api/account/insights?view=home"');
     expect(home).not.toContain('href="/insights"');
   });
 

@@ -1,271 +1,204 @@
 "use client";
 
 import { SignInButton, useUser } from "@clerk/nextjs";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronRight, Target } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { LoadingState, ProgressRow, SectionHeader } from "@/components/ui/app-primitives";
+import { useUserSettings } from "@/components/settings-provider";
+import { LoadingState, ProgressRow } from "@/components/ui/app-primitives";
 import { formatAudFromCents } from "@/lib/money";
 
 type InsightSnapshot = {
-  currentMonth: {
-    key: string;
-    label: string;
-    spendCents: number;
-    transactionCount: number;
-  };
-  previousMonth: {
-    key: string;
-    label: string;
-    spendCents: number;
-    transactionCount: number;
-  };
-  trend: {
-    direction: "UP" | "DOWN" | "SAME" | "NO_PREVIOUS";
-    differenceCents: number;
-  };
+  currentMonth: { label: string; spendCents: number };
+  trend: { direction: "UP" | "DOWN" | "SAME" | "NO_PREVIOUS"; differenceCents: number };
+  recentTransactions: Array<{ id: string; date: string; description: string; amountCents: number }>;
   categories: Array<{
     id: string | null;
     label: string;
     spendCents: number;
-    previousSpendCents: number;
     differenceCents: number;
     direction: "UP" | "DOWN" | "SAME" | "NEW";
   }>;
-  budgets: Array<{
-    id: string;
-    categoryLabel: string;
-    amountCents: number;
-    spentCents: number;
-    remainingCents: number;
-    progressPercent: number;
-  }>;
-  recurring: Array<{
-    id: string;
-    label: string;
-    categoryLabel: string | null;
-    expectedAmountCents: number | null;
-    cadence: string;
-  }>;
+  budgets: Array<{ id: string; categoryLabel: string; amountCents: number; spentCents: number; remainingCents: number }>;
+  recurring: Array<{ id: string; label: string; expectedAmountCents: number | null }>;
 };
 
-type InsightResult =
-  | { ok: true; insights: InsightSnapshot }
-  | { ok: false; error: string };
+type InsightResult = { ok: true; insights: InsightSnapshot } | { ok: false; error: string };
 
-const cadenceLabels: Record<string, string> = {
-  WEEKLY: "Weekly",
-  FORTNIGHTLY: "Every 2 weeks",
-  MONTHLY: "Monthly",
-  OTHER: "Other",
-};
+const primary = "inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white hover:bg-brand-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2";
+const quiet = "inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-brand-evergreen underline decoration-brand-evergreen/40 underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2";
+const recentDate = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
-async function loadInsights(): Promise<InsightResult> {
+async function loadInsights(signal: AbortSignal): Promise<InsightResult> {
   try {
-    const response = await fetch("/api/account/insights", { cache: "no-store" });
+    const response = await fetch("/api/account/insights?view=home", { cache: "no-store", signal });
     const payload = await response.json() as InsightResult;
-    if (response.ok && payload.ok) return payload;
-    return { ok: false, error: payload.ok === false ? payload.error : "Your monthly overview could not be loaded." };
+    if (response.ok && payload.ok && Array.isArray(payload.insights.recentTransactions)) return payload;
   } catch {
-    return { ok: false, error: "Your monthly overview could not be loaded. Check your connection and try again." };
+    // An unavailable response must not be mistaken for an empty account.
   }
+  return { ok: false, error: "Your monthly overview couldn’t be loaded. Try again." };
 }
 
-function trendSummary(snapshot: InsightSnapshot) {
-  const direction = snapshot.trend.direction;
-  if (direction === "NO_PREVIOUS") {
-    return {
-      Icon: ArrowRight,
-      copy: "Add another month of transactions to see a comparison",
-    };
-  }
-
-  if (direction === "SAME") {
-    return { Icon: ArrowRight, copy: "About the same as last month" };
-  }
-
-  const difference = formatAudFromCents(Math.abs(snapshot.trend.differenceCents));
-  return direction === "UP"
-    ? { Icon: ArrowUpRight, copy: `${difference} more than last month` }
-    : { Icon: ArrowDownRight, copy: `${difference} less than last month` };
+function comparisonCopy(direction: "UP" | "DOWN" | "SAME" | "NO_PREVIOUS" | "NEW", cents: number) {
+  if (direction === "NO_PREVIOUS") return null;
+  if (direction === "NEW") return "New this month";
+  if (direction === "SAME") return "About the same as last month";
+  return formatAudFromCents(Math.abs(cents)) + (direction === "UP" ? " more than last month" : " less than last month");
 }
 
-function categoryTrendCopy(category: InsightSnapshot["categories"][number]) {
-  if (category.direction === "NEW") return "New this month";
-  if (category.direction === "SAME") return "About the same";
-  const difference = formatAudFromCents(Math.abs(category.differenceCents));
-  return category.direction === "UP"
-    ? `${difference} more than last month`
-    : `${difference} less than last month`;
-}
-
-function InsightExperience() {
-  const [snapshot, setSnapshot] = useState<InsightSnapshot | null>(null);
-  const [isReady, setIsReady] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function load() {
-      const result = await loadInsights();
-      if (cancelled) return;
-      if (result.ok) setSnapshot(result.insights);
-      else setError(result.error);
-      setIsReady(true);
-    }
-
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (!isReady) {
-    return <LoadingState label="Loading this month" />;
-  }
-
-  if (error) {
-    return (
-      <p role="alert" className="rounded-xl border border-danger-red/25 bg-danger-red/5 px-4 py-3 text-sm font-semibold text-danger-red">
-        {error}
-      </p>
-    );
-  }
-
-  if (!snapshot) return null;
-
-  const trend = trendSummary(snapshot);
-  const TrendIcon = trend.Icon;
+export function HomeMonthlyOverview({ snapshot, showSetup = false }: Readonly<{ snapshot: InsightSnapshot; showSetup?: boolean }>) {
+  const hasActivity = snapshot.recentTransactions.length > 0 || snapshot.currentMonth.spendCents > 0;
+  const trend = comparisonCopy(snapshot.trend.direction, snapshot.trend.differenceCents);
+  const hasDetails = snapshot.budgets.length > 0 || snapshot.recurring.length > 0 || snapshot.categories.length > 0;
 
   return (
     <div className="space-y-7">
-      <section className="rounded-2xl border border-border bg-surface-base p-5 sm:p-6" aria-labelledby="everyday-insights-heading">
+      <section className="rounded-2xl bg-surface-base px-5 py-6 sm:px-7" aria-labelledby="home-month-heading">
         <p className="text-sm font-semibold text-muted">{snapshot.currentMonth.label}</p>
-        <h2 id="everyday-insights-heading" className="mt-1 text-base font-semibold text-foreground">Spent this month</h2>
-        <p className="money-value mt-2 text-4xl font-bold tracking-tight text-brand-evergreen">
-          {formatAudFromCents(snapshot.currentMonth.spendCents)}
-        </p>
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted">
-          <TrendIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-teal" />
-          {trend.copy}
-        </p>
-        <Link href="/transactions" className="mt-5 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-          View transactions <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </Link>
+        {hasActivity ? (
+          <>
+            <h2 id="home-month-heading" className="mt-2 text-base font-semibold text-foreground">Everyday spending</h2>
+            <p className="money-value mt-1 break-words text-4xl font-bold tracking-tight text-brand-evergreen sm:text-5xl">
+              {formatAudFromCents(snapshot.currentMonth.spendCents)}
+            </p>
+            {trend && <p className="mt-2 text-sm text-muted">{trend}</p>}
+            <Link href="/transactions?action=add" className={"mt-5 " + primary}>Add transaction</Link>
+          </>
+        ) : (
+          <>
+            <h2 id="home-month-heading" className="mt-2 text-2xl font-bold tracking-tight text-foreground">No transactions yet</h2>
+            <p className="mt-2 max-w-md text-sm leading-6 text-muted">Import a bank CSV to see where your money went, or add your first transaction manually.</p>
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Link href="/import" className={primary}>Import CSV</Link>
+              <Link href="/transactions?action=add" className={quiet}>Add manually</Link>
+            </div>
+          </>
+        )}
       </section>
 
-      <div className="grid gap-7 lg:grid-cols-2">
-        <section aria-labelledby="home-budgets-heading">
-          <SectionHeader
-            title="Budgets"
-            action={
-              <Link href="/budgets" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                {snapshot.budgets.length === 0 ? "Create budget" : "View budgets"}
-                <ChevronRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-            }
-          />
-          <div id="home-budgets-heading" className="rounded-2xl border border-border bg-surface-base px-4 py-2">
-            {snapshot.budgets.length === 0 ? (
-              <p className="py-4 text-sm leading-6 text-muted">Set a monthly limit for a category you want to watch.</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {snapshot.budgets.slice(0, 3).map((budget) => (
-                  <li key={budget.id} className="py-4">
-                    <ProgressRow
-                      label={budget.categoryLabel}
-                      value={budget.spentCents}
-                      max={budget.amountCents}
-                      supportingText={`${formatAudFromCents(budget.remainingCents)} left`}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+      {snapshot.recentTransactions.length > 0 && (
+        <section className="px-1 sm:px-2" aria-labelledby="home-recent-heading">
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <h2 id="home-recent-heading" className="text-lg font-bold text-foreground">Recent transactions</h2>
+            <Link href="/transactions" className={quiet}>View transactions</Link>
           </div>
-        </section>
-
-        {snapshot.recurring.length > 0 ? (
-          <section aria-labelledby="home-regular-heading">
-            <SectionHeader
-              title="Regular payments"
-              action={
-                <Link href="/regular-payments" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                  View regular payments <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                </Link>
-              }
-            />
-            <div id="home-regular-heading" className="rounded-2xl border border-border bg-surface-base px-4">
-              <ul className="divide-y divide-border">
-                {snapshot.recurring.slice(0, 3).map((item) => (
-                  <li key={item.id} className="flex min-h-16 items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-foreground">{item.label}</p>
-                      <p className="mt-0.5 text-xs text-muted">{cadenceLabels[item.cadence] ?? "Other"}</p>
-                    </div>
-                    {item.expectedAmountCents === null ? null : (
-                      <p className="money-value shrink-0 text-sm font-bold text-foreground">
-                        {formatAudFromCents(Math.abs(item.expectedAmountCents))}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        ) : null}
-      </div>
-
-      {snapshot.categories.length > 0 ? (
-        <details className="border-t border-border pt-4">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg text-sm font-bold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-            Category comparisons
-            <ChevronRight aria-hidden="true" className="h-4 w-4" />
-          </summary>
-          <ul className="mt-2 divide-y divide-border rounded-2xl border border-border bg-surface-base px-4">
-            {snapshot.categories.slice(0, 5).map((category) => (
-              <li key={category.id ?? "uncategorised"} className="flex min-h-16 items-center justify-between gap-4 py-3">
+          <ul className="mt-1 divide-y divide-border border-y border-border">
+            {snapshot.recentTransactions.slice(0, 3).map((transaction) => (
+              <li key={transaction.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-foreground">{category.label}</p>
-                  <p className="mt-0.5 text-xs text-muted">{categoryTrendCopy(category)}</p>
+                  <p className="truncate text-sm font-semibold text-foreground">{transaction.description}</p>
+                  <time dateTime={transaction.date} className="mt-0.5 block text-xs text-muted">{recentDate.format(new Date(transaction.date))}</time>
                 </div>
-                <p className="money-value shrink-0 text-sm font-bold text-foreground">{formatAudFromCents(category.spendCents)}</p>
+                <span className="money-value text-right text-sm font-semibold text-foreground">{formatAudFromCents(transaction.amountCents)}</span>
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {hasDetails && (
+        <details className="border-b border-border px-1 pb-2 sm:px-2">
+          <summary className="min-h-11 cursor-pointer rounded-lg py-3 text-sm font-semibold text-brand-evergreen focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">More about this month</summary>
+          <div className="space-y-5 pb-3 pt-2">
+            {snapshot.budgets.length > 0 && (
+              <section aria-labelledby="home-budgets-heading">
+                <h3 id="home-budgets-heading" className="font-semibold text-foreground">Budgets</h3>
+                <ul className="divide-y divide-border">
+                  {snapshot.budgets.slice(0, 3).map((budget) => (
+                    <li key={budget.id} className="py-3">
+                      <ProgressRow label={budget.categoryLabel} value={budget.spentCents} max={budget.amountCents} supportingText={formatAudFromCents(budget.remainingCents) + " left"} />
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/budgets" className={quiet}>View budgets</Link>
+              </section>
+            )}
+            {snapshot.recurring.length > 0 && (
+              <section aria-labelledby="home-regular-heading">
+                <h3 id="home-regular-heading" className="font-semibold text-foreground">Regular payments</h3>
+                <ul className="divide-y divide-border">
+                  {snapshot.recurring.slice(0, 3).map((item) => (
+                    <li key={item.id} className="flex flex-wrap justify-between gap-2 py-3 text-sm text-foreground">
+                      <span className="min-w-0 break-words">{item.label}</span>
+                      {item.expectedAmountCents !== null && <span className="money-value font-semibold">{formatAudFromCents(Math.abs(item.expectedAmountCents))}</span>}
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/regular-payments" className={quiet}>View regular payments</Link>
+              </section>
+            )}
+            {snapshot.categories.length > 0 && (
+              <section aria-labelledby="home-category-heading">
+                <h3 id="home-category-heading" className="font-semibold text-foreground">Category comparisons</h3>
+                <ul className="divide-y divide-border">
+                  {snapshot.categories.slice(0, 5).map((category) => (
+                    <li key={category.id ?? "uncategorised"} className="flex flex-wrap justify-between gap-2 py-3 text-sm text-foreground">
+                      <div className="min-w-0 break-words">
+                        <p>{category.label}</p>
+                        <p className="text-xs text-muted">{comparisonCopy(category.direction, category.differenceCents)}</p>
+                      </div>
+                      <span className="money-value font-semibold">{formatAudFromCents(category.spendCents)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
         </details>
-      ) : null}
+      )}
+
+      {showSetup && (
+        <aside aria-label="SpendGrove setup" className="px-1 sm:px-2">
+          <Link href="/onboarding" className={quiet}>Finish setting up SpendGrove</Link>
+        </aside>
+      )}
     </div>
   );
 }
 
-function SignedOutInsightCard() {
+function InsightExperience({ accountId, showSetup }: Readonly<{ accountId: string | undefined; showSetup: boolean }>) {
+  const [result, setResult] = useState<InsightResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadInsights(controller.signal).then((next) => {
+      if (!controller.signal.aborted) setResult(next);
+    });
+    return () => controller.abort();
+  }, [accountId, attempt]);
+
+  if (!result) return <LoadingState label="Loading this month" />;
+  if (result.ok) return <HomeMonthlyOverview snapshot={result.insights} showSetup={showSetup} />;
+
   return (
-    <section className="rounded-2xl border border-border bg-surface-base p-5">
-      <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-mint text-brand-evergreen">
-          <Target aria-hidden="true" className="h-5 w-5" />
-        </div>
-        <div>
-          <h2 className="text-base font-semibold text-foreground">See your monthly overview</h2>
-          <p className="mt-1 text-sm leading-6 text-muted">Sign in to view your spending, budgets and confirmed regular payments.</p>
-          <SignInButton mode="modal">
-            <button type="button" className="mt-4 min-h-11 rounded-xl bg-brand-evergreen px-4 text-sm font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-              Sign in
-            </button>
-          </SignInButton>
-        </div>
-      </div>
-    </section>
+    <div className="rounded-xl border border-border bg-surface-base px-4 py-3">
+      <p role="alert" className="text-sm text-foreground">{result.error}</p>
+      <button type="button" className={quiet} onClick={() => { setResult(null); setAttempt((value) => value + 1); }}>Try again</button>
+    </div>
   );
 }
 
 export function EverydayInsights({ accountPersistenceAvailable }: Readonly<{ accountPersistenceAvailable: boolean }>) {
-  const { isLoaded, isSignedIn } = useUser();
+  const { isLoaded, isSignedIn, user } = useUser();
+  const { isReady, settings } = useUserSettings();
 
-  if (!accountPersistenceAvailable) return null;
+  if (!accountPersistenceAvailable) {
+    return <p role="status" className="text-sm text-muted">Account records are unavailable right now.</p>;
+  }
   if (!isLoaded) return <LoadingState label="Checking your account" />;
-  if (!isSignedIn) return <SignedOutInsightCard />;
-  return <InsightExperience />;
+  if (!isSignedIn) {
+    return (
+      <section className="rounded-2xl bg-surface-base p-5" aria-labelledby="home-sign-in-heading">
+        <h2 id="home-sign-in-heading" className="font-semibold text-foreground">See your monthly overview</h2>
+        <p className="mt-1 text-sm text-muted">Sign in to view your spending and recent transactions.</p>
+        <SignInButton mode="modal"><button type="button" className={"mt-4 " + primary}>Sign in</button></SignInButton>
+      </section>
+    );
+  }
+  return <InsightExperience
+    key={user?.id}
+    accountId={user?.id}
+    showSetup={isReady && !settings.onboardingComplete}
+  />;
 }

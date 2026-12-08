@@ -11,7 +11,7 @@ function safeImportedCount(value: string | string[] | undefined) {
   return Number(candidate);
 }
 
-export default async function TransactionsPage({ searchParams }: { searchParams?: Promise<{ import?: string | string[]; count?: string | string[] }> }) {
+export default async function TransactionsPage({ searchParams }: { searchParams?: Promise<{ import?: string | string[]; count?: string | string[]; action?: string | string[] }> }) {
   const resolvedSearchParams = await searchParams;
   const clerkStatus = getBuildSafeClerkEnvStatus();
   const databaseStatus = getBuildSafeDatabaseEnvStatus();
@@ -33,7 +33,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams?
       )}
       <LocalPrototypeDataNotice context="account" />
       {accountPersistenceAvailable ? (
-        <DurableManualTransactions />
+        <DurableManualTransactions openCreateOnArrival={resolvedSearchParams?.action === "add"} />
       ) : (
         <section role="alert" className="rounded-2xl border border-warning-amber bg-warning-amber/10 p-5">
           <h2 className="font-bold text-brand-deepTeal">Account records are unavailable</h2>
