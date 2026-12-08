@@ -7,7 +7,7 @@ import type { CustomCategory } from "@/lib/custom-categories";
 import { getReviewCategory } from "@/lib/custom-categories";
 import type { DuplicateCandidate } from "@/lib/import-duplicate-scoring";
 import type { ImportReviewSourceDetails } from "@/lib/import-review-source-details";
-import type { ImportReviewAction, ImportReviewEditType, ImportReviewRow } from "@/lib/import-review";
+import { isAutoAppliedImportCategory, type ImportReviewAction, type ImportReviewEditType, type ImportReviewRow } from "@/lib/import-review";
 import type { ManualCategoryType } from "@/lib/manual-categories";
 import { formatAudFromCents } from "@/lib/money";
 import { deriveTransactionType, transactionDirectionLabel } from "@/lib/transaction-direction";
@@ -35,6 +35,7 @@ function reviewStatusText(row: ImportReviewRow) {
   if (row.reviewState === "MANUALLY_REVIEWED") return "Manually reviewed";
   if (row.reviewState === "CONFIRMED_SUGGESTION") return "Category checked";
   if (row.reviewState === "APPLIED_TO_MATCH") return "Applied to same merchant";
+  if (isAutoAppliedImportCategory(row)) return "Categorised automatically";
   return "";
 }
 
@@ -126,7 +127,12 @@ export function ImportReviewRowCard({ row, customCategories, matchingRowCount, d
         )}
       </section>
     )}
-    {row.categoryConfirmed && row.action !== "SKIP" && matchingRowCount > 0 && <button type="button" onClick={onApplySameMerchant} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-full border border-brand-teal px-4 text-xs font-bold text-brand-deepTeal"><Link2 aria-hidden="true" className="h-4 w-4" /> Apply to {matchingRowCount} matching transaction{matchingRowCount === 1 ? "" : "s"}</button>}
+    {matchingRowCount > 0 && <div className="mt-3">
+      <button type="button" onClick={onApplySameMerchant} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-evergreen underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-focus">
+        <Link2 aria-hidden="true" className="h-4 w-4" /> Apply to {matchingRowCount} matching transaction{matchingRowCount === 1 ? "" : "s"}
+      </button>
+      <p className="text-xs text-muted">Same merchant, same money direction. Changes this import only.</p>
+    </div>}
     <fieldset className="mt-4"><legend className="text-xs font-bold uppercase tracking-[0.12em] text-brand-teal">What should happen?</legend><div className="mt-2 grid grid-cols-3 gap-1 rounded-2xl bg-surface-mint p-1">{reviewActions.map((action) => <button key={action.value} type="button" onClick={() => chooseAction(action.value)} aria-pressed={row.action === action.value} className={`min-h-10 rounded-xl border px-3 py-2 text-sm font-bold ${row.action === action.value ? "border-brand-green bg-white text-brand-deepTeal" : "border-transparent text-brand-deepTeal/70"}`}>{action.label}</button>)}</div>{row.action === "MERGE" && <div role="status" className="mt-3 rounded-2xl border border-brand-teal/30 bg-surface-mint p-3 text-xs leading-5 text-brand-deepTeal"><p className="font-bold">Merge selected</p><p className="mt-1">Choose an eligible existing manual transaction below before final account save. Rows from this CSV cannot be merge targets.</p></div>}</fieldset>
     {topDuplicateCandidate?.source === "EXISTING_TRANSACTION" && topDuplicateCandidate.confidence === "LIKELY" && row.action === "SKIP" && <p className="mt-3 rounded-2xl bg-warning-amber/10 p-3 text-xs font-semibold leading-5 text-brand-deepTeal">Skip was selected because this looks already saved. Choose Import only if you deliberately want another copy.</p>}
     {duplicateCandidates.length > 0 && <div className="mt-4"><details><summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-brand-evergreen">Review possible duplicate</summary><div className="mt-2 space-y-3">{duplicateCandidates.map((candidate) => <DuplicateCandidateDetails key={`${candidate.source}-${candidate.candidateId}`} candidate={candidate} isSelected={selectedMergeTargetId === candidate.candidateId} onChoose={onChooseMergeTarget} />)}</div></details></div>}

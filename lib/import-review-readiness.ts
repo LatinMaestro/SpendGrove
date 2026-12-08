@@ -100,6 +100,14 @@ export function createImportReviewWorkingSet(
   return rows.filter((row) => importReviewRowNeedsAttention(row, mergeSelections)).map((row) => row.id);
 }
 
+export function defaultImportReviewWorkingSet(
+  rows: ImportReviewRow[],
+  mergeSelections: Record<string, MergeTargetReviewSelection>,
+): string[] | null {
+  const attention = createImportReviewWorkingSet(rows, mergeSelections);
+  return attention.length > 0 ? attention : null;
+}
+
 export function filterImportReviewRowsByWorkingSet(rows: ImportReviewRow[], workingSet: string[]) {
   const included = new Set(workingSet);
   return rows.filter((row) => included.has(row.id));

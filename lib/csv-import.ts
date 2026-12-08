@@ -1,5 +1,5 @@
 import { parseMoneyToCents } from "@/lib/validation/money";
-import { confirmedEverydayCsvProfiles } from "@/lib/csv-bank-profiles";
+import { confirmedEverydayCsvProfiles, UP_EVERYDAY_PROFILE_ID, upRetailRequiredHeaders } from "@/lib/csv-bank-profiles";
 import {
   containsPrivateBankIdentifier,
   normalizeSafeText,
@@ -34,6 +34,7 @@ export type CsvAmountMode = "SIGNED_AMOUNT" | "DEBIT_CREDIT";
 export type CsvWarningCode =
   | "HEADER_NOT_DETECTED"
   | "HEADER_CONFIDENCE_LOW"
+  | "BALANCE_PREAMBLE_IGNORED"
   | "MANUAL_MAPPING_REQUIRED"
   | "MAPPING_INCOMPLETE"
   | "INCONSISTENT_COLUMN_COUNT"
@@ -49,6 +50,7 @@ export type TransientCsvDocument = {
   hasHeader: boolean;
   headerConfidence: number;
   structuralWarningCodes: CsvWarningCode[];
+  leadingBalanceRecords?: number;
 };
 
 export type CsvProfileDetection = {
@@ -120,6 +122,7 @@ const supportingHeaderPatterns = [/^balance$/i, /running\s*balance/i, /^referenc
 const warningMessages: Record<CsvWarningCode, string> = {
   HEADER_NOT_DETECTED: "No confident header row was found, so the first line remains a transaction and generic column labels are used.",
   HEADER_CONFIDENCE_LOW: "The header layout is unusual. Check the suggested column matches before continuing.",
+  BALANCE_PREAMBLE_IGNORED: "Balance summaries at the start of the file were left out; only transaction rows are included.",
   MANUAL_MAPPING_REQUIRED: "This bank layout is not a confirmed profile yet. Check the suggested column matches.",
   MAPPING_INCOMPLETE: "Match the required date, amount and description columns before continuing.",
   INCONSISTENT_COLUMN_COUNT: "Some lines contain a different number of columns. Those transactions need an extra check.",
@@ -239,13 +242,40 @@ function parseCsvRecords(csvText: string) {
   return records;
 }
 
+const balanceSummaryLayout = ["transaction date", "amount", "reference", "balance"];
+
+function countLeadingBalanceRecords(records: string[][]) {
+  const seenKinds = new Set<string>();
+  // Only skip the documented, named balance summaries followed immediately by
+  // their exact transaction header. Never search past an actual transaction.
+  for (let index = 0; index < 2; index += 1) {
+    const row = records[index];
+    if (!row || row.length !== 4 || !parseAustralianCsvDate(row[0])
+      || normalizeHeader(row[1]) !== "balance" || !isMoneyLike(row[2])) return 0;
+    const summary = /^(current|available) balance for account\s+\S/i.exec(row[3].trim());
+    const kind = summary?.[1].toLowerCase();
+    if (!kind || seenKinds.has(kind)) return 0;
+    seenKinds.add(kind);
+    const header = records[index + 1];
+    if (header?.length === balanceSummaryLayout.length
+      && header.every((value, column) => normalizeHeader(value) === balanceSummaryLayout[column])) return index + 1;
+  }
+  return 0;
+}
+
+export function firstCsvTransactionRecordNumber(document: TransientCsvDocument) {
+  return (document.leadingBalanceRecords ?? 0) + (document.hasHeader ? 2 : 1);
+}
+
 export function parseCsvDocument(csvText: string): TransientCsvDocument {
   const normalizedText = csvText.replace(/^\uFEFF/, "");
   if (!normalizedText.trim()) throw new Error("The selected CSV is empty.");
 
-  const records = parseCsvRecords(normalizedText);
-  if (records.length === 0) throw new Error("The selected CSV is empty.");
+  const inputRecords = parseCsvRecords(normalizedText);
+  if (inputRecords.length === 0) throw new Error("The selected CSV is empty.");
 
+  const leadingBalanceRecords = countLeadingBalanceRecords(inputRecords);
+  const records = leadingBalanceRecords ? inputRecords.slice(leadingBalanceRecords) : inputRecords;
   const headerDetection = detectCsvHeader(records);
   if (headerDetection.hasHeader && records.length < 2) {
     throw new Error("The CSV needs at least one data row after its header.");
@@ -261,6 +291,7 @@ export function parseCsvDocument(csvText: string): TransientCsvDocument {
   }
 
   const structuralWarningCodes: CsvWarningCode[] = [];
+  if (leadingBalanceRecords) structuralWarningCodes.push("BALANCE_PREAMBLE_IGNORED");
   if (headerDetection.confidence < 70) structuralWarningCodes.push("HEADER_CONFIDENCE_LOW");
   if (columnCounts.some((count) => count !== columnCount)) structuralWarningCodes.push("INCONSISTENT_COLUMN_COUNT");
 
@@ -277,12 +308,25 @@ export function parseCsvDocument(csvText: string): TransientCsvDocument {
     hasHeader: headerDetection.hasHeader,
     headerConfidence: headerDetection.confidence,
     structuralWarningCodes,
+    ...(leadingBalanceRecords ? { leadingBalanceRecords } : {}),
   };
+}
+
+function looksLikeUpRetailHeaders(headers: string[]) {
+  return ["time", "transaction type", "payee", "subtotal (transaction currency)"].every((column) => headers.includes(column));
+}
+
+function hasUnambiguousUpRetailHeaders(headers: string[]) {
+  return upRetailRequiredHeaders.every((column) => headers.filter((header) => header === column).length === 1);
 }
 
 export function detectCsvProfile(headers: string[]): CsvProfileDetection {
   const normalizedHeaders = headers.map(normalizeHeader);
+  const looksLikeUpRetail = looksLikeUpRetailHeaders(normalizedHeaders);
   const ranked = confirmedEverydayCsvProfiles
+    .filter((profile) => looksLikeUpRetail
+      ? profile.id === UP_EVERYDAY_PROFILE_ID && hasUnambiguousUpRetailHeaders(normalizedHeaders)
+      : profile.id !== UP_EVERYDAY_PROFILE_ID)
     .map((profile) => {
       const requiredMatches = profile.requiredHeaders.filter((required) => normalizedHeaders.includes(required)).length;
       const optionalMatches = profile.optionalHeaders.filter((optional) => normalizedHeaders.includes(optional)).length;
@@ -355,10 +399,25 @@ function isPrivateIdentifierOnlyColumn(values: string[], isNarrative: boolean) {
 }
 
 export function assessCsvColumns(document: TransientCsvDocument) {
+  const normalizedHeaders = document.headers.map(normalizeHeader);
+  const upRetail = document.hasHeader && looksLikeUpRetailHeaders(normalizedHeaders);
   return document.headers.map((header, index): CsvColumnAssessment => {
     const values = document.rows.slice(0, 25).map((row) => row[index] ?? "");
-    const headerRole = document.hasHeader ? suggestColumnRole(header) : "IGNORE";
-    const isSupportingHeader = document.hasHeader && supportingHeaderPatterns.some((pattern) => pattern.test(header));
+    // This reviewed generic layout calls its narrative field "Reference".
+    // Leave all other Reference columns ignored unless explicitly selected.
+    const normalized = normalizedHeaders[index];
+    const isPreambleNarration = Boolean(document.leadingBalanceRecords) && normalized === "reference";
+    let headerRole: CsvColumnRole = isPreambleNarration && isLikelyNarrativeColumn(values)
+      ? "DESCRIPTION" : document.hasHeader ? suggestColumnRole(header) : "IGNORE";
+    if (upRetail) {
+      // Other amount columns are reference-only; never fall back to them.
+      headerRole = normalizedHeaders.filter((value) => value === normalized).length !== 1 ? "IGNORE"
+        : normalized === "time" ? "DATE"
+        : normalized === "description" ? "DESCRIPTION"
+        : normalized === "total (aud)" ? "AMOUNT"
+        : "IGNORE";
+    }
+    const isSupportingHeader = document.hasHeader && (upRetail || supportingHeaderPatterns.some((pattern) => pattern.test(header)));
     const inferredRole = headerRole === "IGNORE" && !isSupportingHeader
       ? inferColumnRole(values)
       : { role: "IGNORE" as CsvColumnRole, confidence: 0 };
@@ -449,6 +508,27 @@ function detectDateFormat(value: string): CsvDateFormat | null {
   return null;
 }
 
+// The bank documents a transaction time, not a universal timestamp spelling.
+// Accept explicit ISO or Australian calendar dates and well-formed clock suffixes,
+// then preserve the date printed in the statement rather than converting to UTC.
+function upTransactionCalendarDate(value: string) {
+  const trimmed = value.trim();
+  if (parseAustralianCsvDate(trimmed)) return trimmed;
+  const timestamp = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})(?:T|,?\s+)(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d{1,9})?)?(?:\s*(AM|PM|Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?$/i.exec(trimmed);
+  if (!timestamp) return "";
+  const hour = Number(timestamp[2]);
+  const is12Hour = /^(am|pm)$/i.test(timestamp[4] ?? "");
+  if (is12Hour ? hour < 1 || hour > 12 : hour > 23) return "";
+  return timestamp[1];
+}
+
+function usesUpRetailTime(document: TransientCsvDocument, mapping: CsvMapping) {
+  if (!document.hasHeader) return false;
+  const headers = document.headers.map(normalizeHeader);
+  const dateIndex = Object.entries(mapping).find(([, role]) => role === "DATE")?.[0];
+  return dateIndex !== undefined && headers[Number(dateIndex)] === "time" && looksLikeUpRetailHeaders(headers);
+}
+
 function firstValueForRole(row: string[], mapping: CsvMapping, role: CsvColumnRole) {
   const columnIndex = Object.entries(mapping).find(([, mappedRole]) => mappedRole === role)?.[0];
   return columnIndex === undefined ? "" : row[Number(columnIndex)] ?? "";
@@ -510,11 +590,30 @@ export function buildSanitizedCsvPreview(
     if (column.isPrivate) safeMapping[column.index] = "PRIVATE";
   });
 
+  const upHeaders = document.hasHeader ? document.headers.map(normalizeHeader) : [];
+  let upAmountIssue: string | null = null;
+  if (looksLikeUpRetailHeaders(upHeaders)) {
+    const totals = upHeaders.flatMap((name, index) => name === "total (aud)" ? [index] : []);
+    const totalIndex = totals.length === 1 ? totals[0] : undefined;
+    for (const [index, role] of Object.entries(safeMapping)) {
+      if (role !== "AMOUNT" && role !== "DEBIT" && role !== "CREDIT") continue;
+      if (Number(index) === totalIndex && role === "AMOUNT") continue;
+      safeMapping[Number(index)] = "IGNORE";
+      upAmountIssue = "For an Up export, use Total (AUD) for the transaction amount.";
+    }
+    if (totalIndex === undefined) {
+      upAmountIssue = "Export the transactions from Up again with one Total (AUD) column.";
+    } else if (safeMapping[totalIndex] !== "AMOUNT") {
+      upAmountIssue = "For an Up export, use Total (AUD) for the transaction amount.";
+    }
+  }
   const mappingIssues = validateCsvMapping(safeMapping);
+  if (upAmountIssue) mappingIssues.push(upAmountIssue);
+  const upRetailTime = usesUpRetailTime(document, safeMapping);
   const previewRows = document.rows.slice(0, CSV_PREVIEW_ROW_LIMIT).map((row, index): SanitizedCsvPreviewRow => {
     const warningCodes: string[] = [];
     const rawDate = firstValueForRole(row, safeMapping, "DATE");
-    const date = rawDate ? parseAustralianCsvDate(rawDate) : null;
+    const date = rawDate ? parseAustralianCsvDate(upRetailTime ? upTransactionCalendarDate(rawDate) : rawDate) : null;
     if (!date) warningCodes.push("DATE_NEEDS_MAPPING");
 
     let amountCents: number | null = null;
@@ -531,7 +630,7 @@ export function buildSanitizedCsvPreview(
     if (!description && !merchantName) warningCodes.push("DESCRIPTION_NEEDS_MAPPING");
 
     return {
-      rowNumber: index + (document.hasHeader ? 2 : 1),
+      rowNumber: index + firstCsvTransactionRecordNumber(document),
       date,
       amountCents,
       description,
@@ -544,9 +643,13 @@ export function buildSanitizedCsvPreview(
 }
 
 function collectDetectedDateFormats(document: TransientCsvDocument, mapping: CsvMapping) {
+  const upRetailTime = usesUpRetailTime(document, mapping);
   const formats = document.rows
     .slice(0, 25)
-    .map((row) => detectDateFormat(firstValueForRole(row, mapping, "DATE")))
+    .map((row) => {
+      const date = firstValueForRole(row, mapping, "DATE");
+      return detectDateFormat(upRetailTime ? upTransactionCalendarDate(date) : date);
+    })
     .filter((format): format is CsvDateFormat => Boolean(format));
   return uniqueValues(formats);
 }

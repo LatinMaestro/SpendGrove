@@ -15,8 +15,9 @@ describe("Phase 7 supported-bank guidance", () => {
       "ANZ",
       "NAB",
       "Westpac",
+      "Up",
     ]);
-    expect(genericOnly).toHaveLength(15);
+    expect(genericOnly).toHaveLength(14);
   });
 
   it("labels generic-only targets as checked manual mapping rather than automatic support", async () => {

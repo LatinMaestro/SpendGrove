@@ -15,13 +15,14 @@ describe("Phase 7 everyday bank format registry", () => {
   it("tracks all nineteen master-specification targets without claiming unevidenced support", () => {
     expect(everydayBankFormatRegister).toHaveLength(19);
     expect(new Set(everydayBankFormatRegister.map((entry) => entry.bankId)).size).toBe(19);
-    expect(everydayBankFormatRegister.filter((entry) => entry.supportStatus === "CONFIRMED_PROFILE")).toHaveLength(4);
-    expect(everydayBankFormatRegister.filter((entry) => entry.supportStatus === "GENERIC_ONLY")).toHaveLength(15);
+    expect(everydayBankFormatRegister.filter((entry) => entry.supportStatus === "CONFIRMED_PROFILE")).toHaveLength(5);
+    expect(everydayBankFormatRegister.filter((entry) => entry.supportStatus === "GENERIC_ONLY")).toHaveLength(14);
     expect(confirmedEverydayCsvProfiles.map((entry) => entry.id)).toEqual([
       "commbank-everyday-v1",
       "anz-everyday-v1",
       "nab-everyday-v1",
       "westpac-everyday-v1",
+      "up-everyday-v1",
     ]);
   });
 

@@ -2,6 +2,7 @@
 
 The active build plan is maintained in:
 
+- [Current commissioning sequence](docs/COMMISSIONING_PLAN.md)
 - `docs/BUILD_PLAN.md`
 - `docs/COMPLETE_PRODUCT_DELIVERY_ROADMAP.md`
 
@@ -21,7 +22,7 @@ Agents must also follow:
 - `docs/APP_STORE_END_TO_END_DELIVERY_PLAN.md`
 - `docs/REMAINING_CLIENT_AND_OPERATOR_DECISIONS.md`
 
-## Current status
+## Formal phase status (historical baseline; see current commissioning sequence above)
 
 - Phase 5 repository delivery is technically complete, pending deferred client acceptance and not formally closed.
 - Whole-product planning PR #165 merged as `8146c37040da98c9e08bac3123c8f78a3ef0caec`.

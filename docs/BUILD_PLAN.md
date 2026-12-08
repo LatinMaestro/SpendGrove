@@ -1,5 +1,9 @@
 # Build Plan
 
+## Active commissioning sequence — 8 December 2026
+
+Use the [SpendGrove commissioning plan](COMMISSIONING_PLAN.md) for the current sequence, owners, estimated ranges and finish lines. Import reliability and protected reviewer access come first. The entries below retain the detailed, historical phase context and do not supersede current release gates.
+
 ## Phase 15 repository preparation outcome — 18 July 2026
 
 - [x] PR #222: readiness audit and contract, merge `e2479189c8b309bd41b501fddaf060205a1a9ee0`.

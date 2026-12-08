@@ -29,16 +29,15 @@ describe("safe merchant grouping across reference tokens", () => {
     expect(canonicalMerchantGroupingKey(input)).toBe(expected);
   });
 
-  it("applies one reviewed category across safely grouped variants", () => {
+  it("does not batch across reference variants even when the broad canonical suggestion key matches", () => {
     const rows = [
       row("1", "Kindred Early 84930271", { categoryId: categoryId("Training / education"), categoryConfirmed: true, reviewState: "MANUALLY_REVIEWED" }),
       row("2", "Kindred Early 99200114"),
       row("3", "MetLife 77102944"),
     ];
-    expect(countApplySameMerchantMatches(rows, "1")).toBe(1);
-    const applied = applyCategoryToMatchingMerchants(rows, "1");
-    expect(applied.affectedCount).toBe(1);
-    expect(applied.rows[1]).toMatchObject({ categoryId: categoryId("Training / education"), reviewState: "APPLIED_TO_MATCH" });
+    expect(canonicalMerchantGroupingKey(rows[0].merchantName)).toBe(canonicalMerchantGroupingKey(rows[1].merchantName));
+    expect(countApplySameMerchantMatches(rows, "1")).toBe(0);
+    expect(applyCategoryToMatchingMerchants(rows, "1").rows).toBe(rows);
   });
 
   it("does not offer bulk grouping for ambiguous transfers, payments or generic labels", () => {
@@ -62,31 +61,25 @@ describe("safe merchant grouping across reference tokens", () => {
     expect(countApplySameMerchantMatches(genericRows, "7")).toBe(0);
   });
 
-  it("groups named Superhero transfer variants without grouping generic transfer rows", () => {
+  it("does not batch named transfer rows, even when their merchant text is identical", () => {
     const rows = [
       row("1", "Superhero transfer TRX-91A72", { categoryId: categoryId("Investment contribution"), categoryConfirmed: true }),
-      row("2", "Superhero transfer TRX-72B91"),
+      row("2", "Superhero transfer TRX-91A72"),
       row("3", "Bank transfer to CBA"),
     ];
-    expect(countApplySameMerchantMatches(rows, "1")).toBe(1);
-    expect(applyCategoryToMatchingMerchants(rows, "1").rows[1]).toMatchObject({
-      categoryId: categoryId("Investment contribution"),
-      reviewState: "APPLIED_TO_MATCH",
-    });
+    expect(countApplySameMerchantMatches(rows, "1")).toBe(0);
+    expect(applyCategoryToMatchingMerchants(rows, "1").rows).toBe(rows);
   });
 
-  it("applies one category across MetLifePN variants without grouping other direct debit merchants", () => {
+  it("does not batch distinct MetLifePN references as a single merchant choice", () => {
     const rows = [
       row("1", "Direct Debit 507156 MetLifeInsurance MetLifePN_UGDn1Zzs", { categoryId: categoryId("Insurance"), categoryConfirmed: true }),
       row("2", "Direct Debit 507156 MetLifeInsurance MetLifePN_U4bf9Ybt"),
       row("3", "Direct Debit 507156 Blue Lantern BlueLanternPN_A91b7X"),
     ];
 
-    expect(countApplySameMerchantMatches(rows, "1")).toBe(1);
-    expect(applyCategoryToMatchingMerchants(rows, "1").rows[1]).toMatchObject({
-      categoryId: categoryId("Insurance"),
-      reviewState: "APPLIED_TO_MATCH",
-    });
+    expect(countApplySameMerchantMatches(rows, "1")).toBe(0);
+    expect(applyCategoryToMatchingMerchants(rows, "1").rows).toBe(rows);
     expect(canonicalMerchantGroupingKey(rows[2].merchantName)).not.toBe(
       canonicalMerchantGroupingKey(rows[0].merchantName),
     );

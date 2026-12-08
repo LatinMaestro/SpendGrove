@@ -1,4 +1,5 @@
 import {
+  firstCsvTransactionRecordNumber,
   parseAustralianCsvDate,
   parseCsvDocument,
   type TransientCsvDocument,
@@ -507,7 +508,7 @@ export function buildLoanCsvReview(
 
   const mappingIssues = validateLoanCsvMapping(safeMapping, mode);
   const sourceRows = document.rows.map((row, index) => {
-    const rowNumber = index + (document.hasHeader ? 2 : 1);
+    const rowNumber = index + firstCsvTransactionRecordNumber(document);
     return mode === "ROW_EVENT_LEDGER"
       ? buildRowEventSourceRow(row, rowNumber, safeMapping)
       : buildComponentReviewRow(row, rowNumber, safeMapping);
