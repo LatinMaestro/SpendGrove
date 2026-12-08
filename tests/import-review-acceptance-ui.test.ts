@@ -16,6 +16,17 @@ describe("Phase 3A import review acceptance UI", () => {
     expect(foundation).toContain("setReviewWorkingSet(enabled ? createImportReviewWorkingSet(rows, mergeSelections) : null)");
     expect(foundation).toContain("<ImportCommitPanel rows={rows}");
   });
+  it("offers an explicit counted same-merchant choice and keeps it local to this import", async () => {
+    const foundation = await source("components/import-review-foundation.tsx");
+    const rowCard = await source("components/import-review-row-card.tsx");
+    const batchHandler = foundation.slice(foundation.indexOf("function applySameMerchant("), foundation.indexOf("function undoApply()"));
+    expect(rowCard).toContain("onClick={onApplySameMerchant}");
+    expect(rowCard).toContain("Apply to {matchingRowCount} matching transaction");
+    expect(rowCard).toContain("Same merchant, same money direction. Changes this import only.");
+    expect(foundation).toContain("applySameMerchant(row.id, matchingRowCount)");
+    expect(foundation).toContain('onClick={undoApply}');
+    expect(batchHandler).not.toMatch(/saveRule|learnMerchantCategory|commitReviewedImport|fetch/);
+  });
   it("scrolls the existing review area to the top for previous, next and page-number navigation", async () => { const foundation = await source("components/import-review-foundation.tsx"); expect(foundation).toContain("function changeReviewPage"); expect(foundation).toContain("reviewTopRef.current?.scrollIntoView"); expect(foundation).toContain("changeReviewPage(reviewPage - 1)"); expect(foundation).toContain("changeReviewPage(reviewPage + 1)"); expect(foundation).toContain("changeReviewPage(page)"); expect(foundation).not.toContain("key={reviewPage}"); });
   it("keeps follow-up controls available after a row becomes ready", async () => { const rowCard = await source("components/import-review-row-card.tsx"); expect(rowCard).toContain("Edit merchant name"); expect(rowCard).toContain("Needs record-keeping review?"); expect(rowCard).toContain("Include in property records"); expect(rowCard).toContain("Apply to"); expect(rowCard).toContain("More options"); expect(rowCard).toContain("Category checked"); expect(rowCard).not.toContain("Ready ·"); });
   it("keeps More options limited to browser-memory source details", async () => { const rowCard = await source("components/import-review-row-card.tsx"); expect(rowCard).not.toContain("TransferReviewPanel"); expect(rowCard).not.toContain("Transfer between my own accounts"); expect(rowCard).toContain("This may be a transfer"); expect(rowCard).toContain("Source details from this CSV"); expect(rowCard).toContain("These details are not saved to your account"); expect(rowCard).not.toContain("How we chose this"); expect(rowCard).not.toContain("Check or change the category before saving this choice"); expect(rowCard).not.toContain("Also use this for matching merchants"); expect(rowCard.indexOf("Review possible duplicate")).toBeLessThan(rowCard.indexOf("aria-expanded={showMore}")); });

@@ -95,7 +95,7 @@ function cleanPrivateBankDescription(value: string) {
       .replace(privateReferenceMarkerPattern, " ")
       .replace(/\b(?:inv|invoice|ref|txn|trx|id|ord|order|receipt|policy|member)(?:[-_][a-z0-9-]{3,}|\d[a-z0-9-]{2,})\b/gi, " ")
       .replace(bankReferenceTokenPattern, " ")
-      .replace(/\b(?:account|acct|card|customer|client|member|loan)\s*(?:number|no|id|ending)?\s*[:#-]?\s*$/gi, " ")
+      .replace(/\b(?:account|acct|card|customer|client|member|loan)\s*(?:number|no|id|ending)?\s*[:#-]?\s*$/gi, (match, offset: number, text: string) => /^card\s*$/i.test(match) && /\bgift[\s-]+$/i.test(text.slice(0, offset)) ? match : " ")
       .replace(/[|;]+/g, " ")
       .replace(/\s+/g, " ")
       .trim(),
